@@ -1,0 +1,46 @@
+# Newton twin of configs/train/lift/rizon_sharpa_lift_distill_stereo.yaml: the same DAgger
+# student on Newton MJWarp (physics: newton_mjwarp), its PhysX twin's job otherwise unchanged; that
+# recipe's header describes the student and its teacher.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These are its
+# teacher's (rizon_sharpa_lift_teacher_newton.yaml), the Newton preset's (default_shape_cfg ke 2500,
+# kd 100, collision_decimation 0), so the student imitates the teacher under the contact the teacher
+# trained on; no Newton lift student run has qualified a value yet.
+#
+# Rendering: the default Isaac RTX renderer draws the cameras on Newton physics, the release's
+# primary vision path; ovrtx and newton_renderer are experimental (docs/manual/reference-physics.md).
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity: Newton's 1 000 000, inert here. The scene has no mesh or heightfield shape, so
+# Newton allocates neither the triangle-pair buffer nor the global reducer this value sizes; adding a
+# mesh arms the overflow check, which then raises at this capacity.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/lift/rizon_sharpa_lift_distill_stereo_newton.yaml -- --teacher_ckpt=<ref>
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: dagger
+task: Dextrah-RizonSharpa-Lift-Distill-Program
+config_path: src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_dagger_cfg.yaml
+num_envs: 192
+seed: -1
+wandb_project: ???
+experiment_name: rs_lift_program_distill_stereo_newton
+teacher_ckpt: ???
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 2500.0
+  env.sim.physics.default_shape_cfg.kd: 100.0
+  env.sim.physics.collision_decimation: 0
+  env.sim.physics.collision_cfg.max_triangle_pairs: 1000000
+  # one-step rollouts: the student imitates the teacher's action per step
+  rollout_horizon: 1
+  algo_cfg.seq_length: 1
+  algo_cfg.num_epochs: 1
+  # Use the full one-step batch; the agent yaml sizes its minibatch for 4096 teacher envs.
+  algo_cfg.minibatch_size: 192

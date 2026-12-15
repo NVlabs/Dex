@@ -1,0 +1,108 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dextrah"
+version = "1.0.0"
+description = "Unified dexterous manipulation training and deployment framework"
+readme = "README.md"
+# 3.11 is the real floor: dex_program_env.py uses BaseException.add_note (3.11+);
+# the documented install and the base image use 3.12.
+requires-python = ">=3.11"
+license = {text = "NVIDIA License"}
+authors = [
+    {name = "NVIDIA Dex Team"}
+]
+
+dependencies = [
+    "nvidia_fabrics_sim",
+    "urchin>=0.0.30",
+    "hydra-core>=1.3",
+    # The ffmpeg binary of evaluation viewport videos; there is no fallback encoder.
+    "imageio-ffmpeg==0.8.2",
+    # Evaluation observation panels, Newton visual textures and tactile images.
+    "pillow",
+    "wandb>=0.20.0",
+    "pyzmq",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2,<10",
+    # Keep formatter output identical in CI and developer environments.
+    "ruff==0.17.6",
+]
+viser = [
+    "viser>=1.0.22,<2",
+    "yourdfpy",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["dextrah*", "dex_tensors*"]
+
+[tool.setuptools]
+license-files = [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY.md",
+    "src/dextrah/tacmap_sensor/LICENSE",
+    "src/dextrah/tacmap_sensor/NOTICE",
+    "patches/LICENSE-Warp",
+    "licenses/assets/**",
+]
+
+[tool.setuptools.package-data]
+"dextrah.osmo" = ["entry.sh"]
+"dextrah.tacmap_sensor" = ["LICENSE", "NOTICE"]
+"dextrah.assets.fmb_objects" = ["README.md", "catalog.json"]
+# Every program task's agent yamls: a task registers them by package resource.
+"dextrah.envs.droid.lift.agents" = ["*.yaml"]
+"dextrah.envs.kuka_allegro.cspace_reposing.agents" = ["*.yaml"]
+"dextrah.envs.kuka_allegro.insertion.fmb.agents" = ["*.yaml"]
+"dextrah.envs.kuka_allegro.lift.agents" = ["*.yaml"]
+"dextrah.envs.rizon_sharpa.cspace_reposing.agents" = ["*.yaml"]
+"dextrah.envs.rizon_sharpa.insertion.agents" = ["*.yaml"]
+"dextrah.envs.rizon_sharpa.insertion.fmb.agents" = ["*.yaml"]
+"dextrah.envs.rizon_sharpa.lift.agents" = ["*.yaml"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "BLE001", "S110", "TRY300", "TRY203"]
+ignore = ["E501"]  # line length handled by formatter
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # unused imports in __init__ are re-exports
+# Exception-handling rules apply only to the program stack. This
+# negated key is the one spelling of the program-env lint scope: tests/program/test_lints.py
+# reads the roots from it for the AST lint batteries and the ruff coverage probes.
+"!{src/dextrah/program/**,src/dextrah/nodes/**,src/dextrah/tasks/**,src/dextrah/envs/program_env_cfg.py,src/dextrah/envs/**/program_env_cfg.py,src/dextrah/envs/**/spec.py,src/dextrah/envs/**/curricula.py,src/dextrah/envs/*/cspace_reposing/obs_layouts.py,src/dextrah/envs/rizon_sharpa/insertion/insertion_base.py,src/dextrah/envs/*/common.py}" =["BLE001", "S110", "TRY300", "TRY203"]
+# Existing debt only; shrink tests require every exemption to remain necessary under this config.
+"src/dextrah/tasks/__init__.py" = ["I001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["dextrah"]
+# dex_tensors sits in src/ next to dextrah, so ruff would detect it as first-party and re-sort
+# the imports of every file that names it. Delete this line in the change that re-sorts them.
+known-third-party = ["dex_tensors"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+# Docs code blocks are hand-aligned sketches, not code the formatter owns (ruff >= 0.16 formats
+# Markdown by default).
+exclude = ["*.md"]
+
+[tool.pytest.ini_options]
+# The tree under test, ahead of whichever checkout the venv has installed.
+pythonpath = ["src"]
+testpaths = ["tests"]
+python_files = "test_*.py"
+# Suite-wide: an empty parametrize list fails collection rather than skipping its test, so
+# a list built from a directory glob (the recipes, the asset trees) cannot go silently empty
+# when the directory moves.
+empty_parameter_set_mark = "fail_at_collect"

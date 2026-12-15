@@ -1,0 +1,20 @@
+# Rizon-Sharpa FMB DAgger student. Every launch supplies a post-training PPO teacher
+# with the task's declared teacher observation layout.
+# The spec fixes goal tolerance at 0.02 m at every ADR level. Spawn ranges and the
+# texture pool start at their maximum; camera dimensions and jitter live in the cfg.
+
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: dagger
+task: Dextrah-RizonSharpa-Cspace-FMB-Distill-Vision-Program
+config_path: src/dextrah/envs/rizon_sharpa/insertion/fmb/agents/dex_rl_cspace_fmb_distill_vision_cfg.yaml
+num_envs: 128
+seed: -1
+wandb_project: ???
+wandb_tags: [adept-distill, rizon-sharpa, posttrain-fmb, vision, from-scratch]
+teacher_ckpt: ???
+experiment_name: rizon_sharpa_insertion_distill_posttrain_fmb_vision
+hydra_args: {}

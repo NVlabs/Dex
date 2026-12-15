@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "description": "Selected project website media, copied byte-for-byte without editing or retiming.",
+  "terms": "NVIDIA-authored recordings of the project's own simulation policies, distributed under this repository's licence.",
+  "source": {
+    "format": "published-site",
+    "project": "DexScale paper website, authored by NVIDIA (source repository not public)",
+    "git": {
+      "commit": "28adfb4ec2ce4eeff4c6912801f43b2cefd69c34",
+      "source_directory": "public",
+      "dirty": false
+    },
+    "metadata_files": {
+      "index.html": "8c21531c12faa9cbb9e339f12e9f26b77698cddd8139c1b017952667de9cb61d",
+      "app.js": "a4a88fa646f37692f2ba4f5785fde1c9d5edb1e3a43ecc04eca79ff8e2a1935b"
+    },
+    "content_sha256": "63a0aed79ac736f64dbefce19fd6740c198ee3076d36b85bd40bb1f76eab0a19"
+  },
+  "assets": [
+    {
+      "file": "rizon-physx-v4.mp4",
+      "source": "media/rizon-physx-v4.mp4",
+      "clip": "rizon-physx-v4",
+      "notes": "Rizon–Sharpa Lift. Recorded Rizon–Sharpa policy in PhysX simulation · 29 controlled DoF through a geometric fabric.",
+      "sha256": "6fe1f422bf4e16c4f5c05911ab289875b45e19eebe8e0e538f897521ef913d3f",
+      "bytes": 1405032
+    },
+    {
+      "file": "rizon-physx-v4.webp",
+      "source": "media/rizon-physx-v4.webp",
+      "clip": "rizon-physx-v4",
+      "notes": "Rizon–Sharpa Lift. Recorded Rizon–Sharpa policy in PhysX simulation · 29 controlled DoF through a geometric fabric.",
+      "sha256": "0c107ce86d5cccd9968e5773e48de918896e577a564f431a7930b5b14a0ae9a3",
+      "bytes": 67284
+    },
+    {
+      "file": "rizon-newton.mp4",
+      "source": "media/rizon-newton.mp4",
+      "clip": "rizon-newton",
+      "notes": "Rizon–Sharpa Lift — Newton. Recorded Rizon–Sharpa lifting teacher.",
+      "sha256": "0de307befbc6ad67099f2ded2b442f7d7f9c34fe27cc0fea5808e9a9446f4c50",
+      "bytes": 1625270
+    },
+    {
+      "file": "rizon-newton.webp",
+      "source": "media/rizon-newton.webp",
+      "clip": "rizon-newton",
+      "notes": "Rizon–Sharpa Lift — Newton. Recorded Rizon–Sharpa lifting teacher.",
+      "sha256": "37106ec7db5c035f3093c74d9668688298e1f805e54973d3d8ea263605c85dfa",
+      "bytes": 127218
+    },
+    {
+      "file": "rizon-rtx-left.mp4",
+      "source": "media/rizon-rtx-left.mp4",
+      "clip": "rizon-rtx-left",
+      "notes": "RTX rendering. Rizon–Sharpa student stereo observations, left camera (the website's \"RTX · left camera\" view).",
+      "sha256": "c384d91e03c7ecf39c80dbb1e99c8f9557873189b546c8cd38add418e2637968",
+      "bytes": 839270
+    },
+    {
+      "file": "rizon-rtx-left.webp",
+      "source": "media/rizon-rtx-left.webp",
+      "clip": "rizon-rtx-left",
+      "notes": "RTX rendering. Rizon–Sharpa student stereo observations, left camera (the website's \"RTX · left camera\" view).",
+      "sha256": "d652840fe8301653ef47ee798e7e3074f0ac7b1a2af68353802e48e1f8c45b2a",
+      "bytes": 14214
+    }
+  ]
+}

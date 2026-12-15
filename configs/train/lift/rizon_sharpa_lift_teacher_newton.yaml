@@ -1,0 +1,33 @@
+# Newton twin of configs/train/lift/rizon_sharpa_lift_teacher.yaml: the same run on
+# Newton MJWarp (physics: newton_mjwarp), its PhysX twin's job otherwise unchanged.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These
+# are the Newton preset's (default_shape_cfg ke 2500, kd 100, collision_decimation 0),
+# stated so tuning moves them here; no Newton lift run has qualified a value yet.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity: Newton's 1 000 000, inert here. The scene has no mesh or heightfield shape, so
+# Newton allocates neither the triangle-pair buffer nor the global reducer this value sizes; adding a
+# mesh arms the overflow check, which then raises at this capacity.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/lift/rizon_sharpa_lift_teacher_newton.yaml
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-Lift-Program
+config_path: src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_ppo_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+experiment_name: rs_lift_program_teacher_newton
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 2500.0
+  env.sim.physics.default_shape_cfg.kd: 100.0
+  env.sim.physics.collision_decimation: 0
+  env.sim.physics.collision_cfg.max_triangle_pairs: 1000000

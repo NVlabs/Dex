@@ -1,0 +1,22 @@
+# Kuka-Allegro lift TD3 + RND on the program path via dex_rl, the task's reward-shaping
+# terms zeroed (hydra_args below): the tuned TD3 with a curiosity bonus standing in
+# for the shaping. Its budget is above any wall-clock cap, so every launch bounds it with
+# algo_cfg.num_updates.
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: td3
+task: Dextrah-KukaAllegro-Pose-Lift-Program
+config_path: src/dextrah/envs/kuka_allegro/lift/agents/dex_rl_td3_rnd_cfg.yaml
+num_envs: 4096
+seed: 42
+wandb_project: ???
+experiment_name: ka_lift_program_td3_rnd_unshaped
+hydra_args:
+  # The shaping terms the curiosity bonus stands in for: the approach reward, the ADR-annealed
+  # lift bonus and the finger-curl penalty.
+  env.static_params_dict.reward_weights.hand_to_object_weight: 0.0
+  env.adr_custom_cfg_dict.reward_weights.lift_weight: [0.0, 0.0]
+  env.adr_custom_cfg_dict.reward_weights.finger_curl_reg: [0.0, 0.0]

@@ -1,0 +1,242 @@
+# SAC + RND on the dextrah Kuka-Allegro lift task (Dextrah-KukaAllegro-Pose-Lift-Program) with every reward-shaping term zeroed: the tuned
+# SAC recipe of dex_rl_sac_cfg.yaml beside this file -- every constant but the exploration block is that file's; read
+# its header before changing one -- plus the curiosity the PPO + RND recipe (dex_rl_ppo_rnd_cfg.yaml) runs on the clean
+# privileged task state, on the same unshaped task, so the on- and off-policy recipes compare like for like.
+#
+# The measurements below were taken on dextrah's lift task before its program-env port; they have not been re-measured on the program task.
+# MEASURED Oct 23-24 2026. Weight
+# screen on one L40S at 4096 envs, minutes of wall clock to ADR 50, two seeds each: 0.3 -> 314 / 321, 1 -> 330 / 324,
+# 3 -> 347 / 349, 10 -> 424 / 404; the unshaped recipe without RND (dex_rl_sac_cfg.yaml plus the three env tokens) lifted off
+# after 228 / 462 min and stood at ADR 36 / 1 at the 8 h cap. The weight is flat between 0.3 and 1 and costs from 3 up: the
+# bonus is normalized by its own running std while the extrinsic return is return_std-normalized under the g_max floor, and
+# both land in the one C51 head (+-6), so at weight 10 the intrinsic return pins the target at the support edge for the first
+# hour (q_target_mean 5.8-5.9 at 10 min; liftoff at 63-70 min against 12-15). Production geometry, 4 GPUs x 4096 envs, three
+# seeds: ADR 50 at 327 / 328 / 330 min against 326 / 331 for the shaped recipe (dex_rl_sac_cfg.yaml, same day and pool) and
+# 452 / 460 for PPO + RND on the same unshaped task; success at ADR 50 ~0.66 on every arm; the bonus costs no throughput
+# (~130k fps, 20.2 GiB per GPU, the shaped recipe's). Weight 1 ships as the value confirmed at the CI geometry; 0.3 was 10-20 min
+# faster on one GPU and is the first thing to try next, and a second critic head for the intrinsic return (dex-rl's docs/TODO.md) is the
+# principled fix for the shared support.
+algorithm: sac
+rollout_horizon: 8   # logical windows link slots for burn_in + seq_length + n_step
+
+buffer:
+  window_mode: logical
+  capacity_slots: 368640   # 2,949,120 transitions (~3M) at T=8; a multiple of 4096 (header)
+  learner_read: zero_copy
+save_interval: 200
+save_best_after: 100
+save_best: true
+best_selector: {score: Info/in_success_region, group_by: Info/adr_num_increments, smoothing: 0.1, suffix: "adr{g}"}
+clip_actions: 1.0
+obs_dim: ???
+action_dim: ???
+critic_obs_dim: ???
+# The task's shaping terms are switched off by the run's env.* overrides, as for dex_rl_ppo_rnd_cfg.yaml beside this file.
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_state_noisy: ???
+    object_goal: ???
+    hand2object: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    concat:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_state_noisy
+      - object_goal
+      - hand2object
+      - last_actions
+      - fabric_q
+      - nominal_delta_noisy
+      outputs: [obs_concat]
+    encoder:
+      # The teacher's actor: obs -> LSTM 1024 -> LayerNorm -> cat(out, obs) -> MLP [512, 512] (elu).
+      _include: dexrl:blocks/encoders/lstm.yaml
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      activation: elu
+      concat_output: true
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      input_dim: 512
+      action_dim: ${action_dim}
+      sigma_mode: predicted_diagonal
+      log_std_bounds: [-5.0, 2.0]
+      squash: tanh
+      action_bounds: ???
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        loc: loc
+        scale: scale
+        action: action
+        mode: mode
+        log_prob: log_prob
+        entropy: entropy
+q_critic:
+  num_critics: 2
+  normalize_input: true
+  optimizer: {type: torch.optim.Adam, lr: 1.5e-3, fused: true, capturable: true}
+  lr_scheduler: null
+  obs_specs:
+    critic_obs: {shape: ['${critic_obs_dim}'], dtype: float32}
+  trunk:
+    # Shared by both Q heads, built once with one Polyak copy and unrolled once per use (the header).
+    graph:
+      sa_concat:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [critic_obs, action]
+        outputs: [sa_input]
+      sa_encoder:
+        _include: dexrl:blocks/encoders/mlp.yaml
+        input_dim: ${eval:'${critic_obs_dim} + ${action_dim}'}
+        hidden_dims: [512, 512, 256]
+        inputs: [sa_input]
+        outputs: {embedding: sa_emb}
+      memory:
+        _include: dexrl:blocks/encoders/lstm.yaml
+        input_dim: ${critic_obs_dim}
+        lstm_units: 512
+        mlp_units: []
+        activation: elu
+        inputs: {x: critic_obs, dones: _dones}
+        predict_inputs: {x: critic_obs}
+        outputs: {embedding: h_emb}
+      fuse:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [sa_emb, h_emb]
+        outputs: [q_fused]
+  graph:
+    # Per member: the integration layer and the head.
+    post:
+      _include: dexrl:blocks/encoders/mlp.yaml
+      input_dim: 768   # 256 + 512
+      hidden_dims: [256]
+      interlayer_norm: true
+      activation: elu
+      inputs: [q_fused]
+      outputs: {embedding: q_head_in}
+    q_head:
+      _include: dexrl:blocks/value_heads/categorical.yaml
+      input_dim: 256
+      num_atoms: 101
+      v_min: -6.0
+      v_max: 6.0
+      inputs: {emb: q_head_in}
+      outputs: {value: value}
+# The roles are the task's lift teacher channels (KA_LIFT_TEACHER, obs_layouts.py).
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta
+algo_cfg:
+  replay:
+    min_complete_slots: 12288    # three rounds of 4096 envs hold the burn_in + seq_length + n_step = 19 span at T=8
+  policy_loss: sac
+  actor_q_reduction: min
+  gamma: 0.99
+  n_step: 3
+  batch_size: 1024   # WINDOWS: 1024 x seq_length 8 = 8,192 transitions per gradient step
+  gradient_steps: 8
+  policy_delay: 1
+  max_grad_norm: 1.0
+  q_divergence_limit: 1000000.0
+  optimizer: {type: torch.optim.Adam, lr: 1.0e-3, fused: true, capturable: true}
+  lr_scheduler: null
+  target:
+    tau: 0.1
+    update_freq: 1
+    reduction: min
+    policy_source: live
+    action_noise: null
+  entropy:
+    enabled: true
+    tune: true
+    init_alpha: 0.01
+    target_entropy: null
+    n_step_correction: none
+    alpha_max: null
+    optimizer: {type: torch.optim.Adam, lr: 3.0e-4, fused: true, capturable: true}
+    lr_scheduler: null
+  recurrent:
+    seq_length: 8
+    burn_in: 8
+    state_init: stored
+    critic_state_init: zero
+    stride: 8
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal]}
+    reward: {enabled: true, mode: return_std, g_max: 6.0}
+  # Curiosity on the clean privileged task state, the keys dex_rl_ppo_rnd_cfg.yaml reads (object_state is the clean
+  # states-group term; object_goal is constant in this task and inert, kept so both recipes read the same input; the signal
+  # rides object_state + hand2object). Off-policy contract (docs/design_record.md, "Off-policy path"): the bonus is scored per
+  # gradient step on the sampled windows' scored rows and added once to the 3-step extrinsic sum as weight * bonus; the
+  # normalization is URL Benchmark's reward_std (the running std of the errors themselves, advanced inside score_batch);
+  # predictor_update is the on-policy loop's key and stays absent. The recorded gradient step records the predictor step
+  # too, so its optimizer is fused and capturable.
+  exploration:
+    type: dex_rl.algos.exploration.rnd.RND
+    weight: 1.0   # screened 0.3 / 1 / 3 / 10 (header)
+    obs_specs:
+      object_state: ???
+      object_goal: ???
+      hand2object: ???
+    output_key: rnd_emb
+    obs_clip: 5.0
+    reward_normalization: {enabled: true, mode: reward_std, clip: null}
+    update_proportion: 1.0
+    optimizer: {type: torch.optim.Adam, lr: 1.0e-4, fused: true, capturable: true}
+    target_graph:
+      fuse:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [object_state, object_goal, hand2object]
+        outputs: [rnd_cat]
+      embed:
+        _include: dexrl:blocks/heads/mlp.yaml
+        input_dim: ${exploration_obs_dim}
+        output_dim: 128
+        hidden_dims: [256]
+        inputs: {emb: rnd_cat}
+        outputs: {prediction: rnd_emb}
+    predictor_graph:
+      fuse:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [object_state, object_goal, hand2object]
+        outputs: [rnd_cat]
+      embed:
+        _include: dexrl:blocks/heads/mlp.yaml
+        input_dim: ${exploration_obs_dim}
+        output_dim: 128
+        hidden_dims: [256, 256]
+        inputs: {emb: rnd_cat}
+        outputs: {prediction: rnd_emb}
+  num_updates: 200000   # above any wall-clock cap (header); there is no schedule to land
+  amp: false
+  compile_mode: default
+  cuda_graph: true

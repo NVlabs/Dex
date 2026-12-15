@@ -1,0 +1,54 @@
+cff-version: 1.2.0
+message: "Cite this software and the relevant method paper when using its recipes."
+type: software
+title: dex
+authors:
+  - name: NVIDIA Dex Team
+repository-code: https://github.com/NVlabs/Dex
+references:
+  - type: conference-paper
+    title: "ADEPT: Accelerating Dexterity via Pre-Training and Post-Training using Reinforcement Learning"
+    authors:
+      - family-names: Lee
+        given-names: Jayjun
+      - family-names: Yin
+        given-names: Jessica
+      - family-names: Rana
+        given-names: Asif
+      - family-names: Blauch
+        given-names: Nicholas
+      - family-names: Zhang
+        given-names: Octi
+      - family-names: Mady
+        given-names: Sam
+      - family-names: Bhardwaj
+        given-names: Mohak
+      - family-names: Fazeli
+        given-names: Nima
+      - family-names: Ratliff
+        given-names: Nathan
+      - family-names: Van Wyk
+        given-names: Karl
+      - family-names: Handa
+        given-names: Ankur
+    year: 2026
+    conference:
+      name: Conference on Robot Learning
+    doi: 10.48550/arXiv.2608.19182
+    url: https://arxiv.org/abs/2608.19182
+  - type: article
+    title: "DextrAH-RGB: Visuomotor Policies to Grasp Anything with Dexterous Hands"
+    authors:
+      - family-names: Singh
+        given-names: Ritvik
+      - family-names: Allshire
+        given-names: Arthur
+      - family-names: Handa
+        given-names: Ankur
+      - family-names: Ratliff
+        given-names: Nathan
+      - family-names: Van Wyk
+        given-names: Karl
+    year: 2024
+    doi: 10.48550/arXiv.2412.01791
+    url: https://arxiv.org/abs/2412.01791

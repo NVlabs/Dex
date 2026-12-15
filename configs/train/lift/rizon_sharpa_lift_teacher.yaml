@@ -1,0 +1,18 @@
+# Rizon-Sharpa lift PPO teacher with 29-D pose/grasp-synergy actions and the visdex mesh library.
+# The agent yaml owns training settings; the task cfg owns environment defaults.
+
+# Local sanity run (the agent yaml pins the 4096-env minibatch; --smoke reads a
+# program recipe's minibatch keys off its agent yaml and shrinks them itself):
+#   python -m dextrah.training.launch --smoke --num_gpus 1 --recipe_yaml configs/train/lift/rizon_sharpa_lift_teacher.yaml
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-Lift-Program
+config_path: src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_ppo_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+experiment_name: rs_lift_program_teacher
+hydra_args: {}

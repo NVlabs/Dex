@@ -1,0 +1,43 @@
+# Newton twin of configs/train/insertion/kuka_allegro_insertion_distill_posttrain_fmb_vision.yaml:
+# the same stereo DAgger student on Newton MJWarp (physics: newton_mjwarp), its PhysX twin's job
+# otherwise unchanged; that recipe's header describes the student and its teacher.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These are its
+# teacher's (kuka_allegro_insertion_posttrain_fmb_newton.yaml) contact bundle
+# (default_shape_cfg ke 40000, kd 400, collision_decimation 1), so the student imitates the teacher
+# under the contact the teacher trained on; no Newton insertion student run has qualified a value
+# yet.
+#
+# Rendering: the default Isaac RTX renderer draws the cameras on Newton physics, the release's
+# primary vision path; ovrtx and newton_renderer are experimental (docs/manual/reference-physics.md).
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity 280 000: at 128 envs the narrow phase peaked at ~0.11 M triangle pairs and
+# ~0.18 M global-reducer contacts, which Newton sizes from the same value; 1.5x the larger, rounded up.
+# An overflow raises at the step it occurs.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/kuka_allegro_insertion_distill_posttrain_fmb_vision_newton.yaml -- --teacher_ckpt=<ref>
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: dagger
+task: Dextrah-KukaAllegro-Cspace-FMB-Distill-Vision-Program
+config_path: src/dextrah/envs/kuka_allegro/insertion/fmb/agents/dex_rl_cspace_fmb_distill_vision_cfg.yaml
+num_envs: 128
+seed: -1
+wandb_project: ???
+wandb_tags: [kuka-allegro, posttrain-fmb, vision, from-scratch]
+teacher_ckpt: ???
+experiment_name: kuka_allegro_insertion_distill_posttrain_fmb_vision_newton
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 40000.0
+  env.sim.physics.default_shape_cfg.kd: 400.0
+  env.sim.physics.collision_decimation: 1
+  env.sim.physics.collision_cfg.max_triangle_pairs: 280000

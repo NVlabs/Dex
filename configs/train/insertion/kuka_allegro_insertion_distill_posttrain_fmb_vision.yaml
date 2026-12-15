@@ -1,0 +1,18 @@
+# Stereo student of the PPO output of kuka_allegro_insertion_posttrain_fmb.
+# Each run supplies its teacher checkpoint; its metadata pins the student's ADR level.
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: dagger
+task: Dextrah-KukaAllegro-Cspace-FMB-Distill-Vision-Program
+config_path: src/dextrah/envs/kuka_allegro/insertion/fmb/agents/dex_rl_cspace_fmb_distill_vision_cfg.yaml
+num_envs: 128
+seed: -1
+wandb_project: ???
+wandb_tags: [kuka-allegro, posttrain-fmb, vision, from-scratch]
+teacher_ckpt: ???
+experiment_name: kuka_allegro_insertion_distill_posttrain_fmb_vision
+hydra_args: {}

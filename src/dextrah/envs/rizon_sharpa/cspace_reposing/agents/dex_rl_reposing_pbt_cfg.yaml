@@ -1,0 +1,43 @@
+# Rizon4s-Sharpa cspace reposing PPO teacher with filesystem population-based
+# training: the agent yaml of the program reposing PBT recipes. It is
+# dex_rl_cspace_reposing_ppo_cfg.yaml plus a `pbt:` block for dextrah's own
+# PbtConfig (src/dextrah/training/pbt/population.py), nothing else: its gates
+# and ten mutations, on their dex-rl paths.
+# - enabled: false. The launcher's --pbt fan-out sets it with the per-job
+#   identity (policy_idx, num_policies, population_id, workspace: ??? here),
+#   so a --smoke run without --pbt leaves the block inert.
+# - objective_key names the per-env episode extra PBT ranks on.
+# - num_policies is a recipe value (pbt.num_policies in the recipe's hydra_args).
+# - The base yaml's best_selector keeps a best checkpoint per ADR level.
+_include: dex_rl_cspace_reposing_ppo_cfg.yaml
+
+pbt:
+  enabled: false
+  backend: filesystem
+  policy_idx: ???
+  num_policies: ???
+  population_id: ???
+  workspace: ???
+  objective_key: true_objective
+  interval_steps: 200000000
+  start_after: 200000000
+  # No replacement or mutation restart until the population's best objective
+  # clears this bar: below it the ranking is accidental-success noise.
+  min_best_objective: 0.05
+  replace_fraction: 0.4
+  replace_threshold_frac_std: 1.0
+  replace_threshold_frac_absolute: 0.1
+  mutation_rate: 0.25
+  change_min: 1.1
+  change_max: 2.0
+  mutation:
+    algo_cfg.optimizer.lr: mutate_float
+    algo_cfg.max_grad_norm: mutate_float
+    algo_cfg.entropy_coef: mutate_float
+    algo_cfg.value_coef: mutate_float
+    algo_cfg.bounds_loss_coef: mutate_float
+    algo_cfg.lr_scheduler.kl_threshold: mutate_float
+    algo_cfg.clip_eps: mutate_eps_clip
+    algo_cfg.num_epochs: mutate_mini_epochs
+    algo_cfg.gamma: mutate_discount
+    algo_cfg.lam: mutate_discount

@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local config overrides (per-user, not shared)
+configs/local/
+
+# Personal experiment logs and launch scripts
+experiments/
+
+# Documentation build (make docs-build)
+/.docs-build/
+/site/
+
+# Logs and outputs
+logs/
+*.log
+wandb/
+outputs/
+env_hydra_args.txt
+
+# Large assets not needed for teacher training
+src/dextrah/assets/table_textures
+
+# Temporary files
+*.tmp
+*.bak
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+wandb_downloads/
+deployment_plan.json
+
+# Pre-src-layout leftovers: move local data into src/dextrah/, then delete dextrah/.
+/dextrah/

@@ -1,0 +1,149 @@
+# Droid lift program PPO teacher on the task's ordered Dict channels (DROID_LIFT_TEACHER,
+# src/dextrah/envs/droid/lift/obs_layouts.py): one obs_spec per channel, the concat block and
+# obs_groups spell the same names, and the normalizer ignores object_goal. The values are the
+# existing Droid teachers': the KA lift PPO teacher
+# (src/dextrah/envs/kuka_allegro/lift/agents/dex_rl_ppo_cfg.yaml) on the 3-point hand-to-object
+# observation, with the critic at a constant LR.
+algorithm: ppo
+rollout_horizon: 24
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+# Keep a success-scored best checkpoint per ADR level, as the KA teacher does.
+save_best: true
+best_selector:
+  score: Info/in_success_region
+  group_by: Info/adr_num_increments
+  smoothing: 0.1
+  suffix: "adr{g}"
+clip_actions: 1.0
+obs_dim: ???
+action_dim: ???
+critic_obs_dim: ???
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_state_noisy: ???
+    object_goal: ???
+    3pt_hand2object: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    concat:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_state_noisy
+      - object_goal
+      - 3pt_hand2object
+      - last_actions
+      - fabric_q
+      - nominal_delta_noisy
+      outputs: [obs_concat]
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+algo_cfg:
+  num_updates: 30000
+  amp: false
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.0001
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.0002
+  minibatch_size: 24576
+  num_epochs: 5
+  # No num_updates of its own: the schedule spans the run's algo_cfg.num_updates.
+  lr_scheduler:
+    type: dex_rl.utils.lr_scheduler.LinearLRScheduler
+    lr_min: 1.0e-6
+  max_grad_norm: 1.0
+  clip_value: true
+  bounds_loss_coef: 0.0
+  bound_loss_type: none
+  seq_length: 24
+  shuffle_data: true
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal]}
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+critic:
+  num_epochs: 5
+  minibatch_size: 24576
+  optimizer:
+    type: torch.optim.Adam
+    lr: 5.0e-05
+  # No lr_scheduler: with a decaying critic LR, fewer seeds of a Droid lift teacher took off.
+  clip_value: true
+  normalize_input: true
+  shuffle_data: true
+  obs_specs:
+    critic_obs: ???
+  graph:
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: critic_obs, dones: _dones}
+      predict_inputs: {x: critic_obs}
+      outputs: {embedding: priv_emb}
+      input_dim: ${critic_obs_dim}
+      lstm_units: 2048
+      mlp_units: [1024, 512]
+      concat_input: true
+      concat_output: true
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: priv_emb}
+      outputs: {value: value}
+      input_dim: 512
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - 3pt_hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - hand_forces
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - 3pt_hand2object
+  - last_actions
+  - fabric_q
+  - proprio_nominal_delta

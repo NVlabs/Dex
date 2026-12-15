@@ -1,0 +1,173 @@
+# KA lift program stereo DAgger student on the task's ordered Dict channels
+# (KA_LIFT_STUDENT, src/dextrah/envs/kuka_allegro/lift/obs_layouts.py): obs =
+# the student policy channels, states = the student critic channels, teacher
+# = the teacher policy channels (KA_LIFT_TEACHER) the DAgger teacher is
+# built from. Architecture, losses, augmentation and schedule match the KA
+# graph dex-rl student value for value, minibatch_size included; the stereo recipe overrides the
+# minibatch to its one-step batch, as the graph student recipe does.
+asset_trees: [distillation_backgrounds]
+algorithm: dagger
+rollout_horizon: 24
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+clip_actions: 1.0
+action_dim: ???
+state_obs_dim: ???
+policy:
+  requires_cameras: true
+  obs_specs:
+    img_left: ???
+    img_right: ???
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_goal: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    stereo_resnet:
+      _include: dexrl:blocks/encoders/image_encoder.yaml
+      inputs: [img_left, img_right]
+      outputs: [left_tokens, right_tokens]
+      freeze: true
+    stereo_fusion:
+      _include: dexrl:blocks/fusion/multiview_fusion.yaml
+      inputs: [left_tokens, right_tokens]
+      outputs: {embedding: stereo_emb}
+    concat_state:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_goal
+      - last_actions
+      - fabric_q
+      - nominal_delta_noisy
+      outputs: [state_obs_flat]
+    concat_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [state_obs_flat, stereo_emb]
+      outputs: [obs_stereo]
+    lstm_encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_stereo, dones: _dones}
+      predict_inputs: {x: obs_stereo}
+      outputs: {embedding: emb}
+      input_dim: ${eval:'${state_obs_dim} + 64'}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    concat_emb_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [emb, state_obs_flat, stereo_emb]
+      outputs: [emb_with_obs]
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs: {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+    aux_head:
+      _include: dexrl:blocks/heads/mlp.yaml
+      inputs: {emb: emb_with_obs}
+      outputs: {prediction: pred_object_pos}
+      input_dim: ${eval:'512 + ${state_obs_dim} + 64'}
+      output_shape: "${chunk_shape:${policy.graph.action_head.action_chunk_size},3}"
+algo_cfg:
+  num_updates: 30000
+  amp: false
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.0001
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.0
+  minibatch_size: 24576
+  num_epochs: 5
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal, img_left, img_right]}
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+  max_grad_norm: 1.0
+  clip_value: true
+  bounds_loss_coef: 0.0
+  bound_loss_type: none
+  seq_length: 24
+  shuffle_data: true
+  perform_surgery: true
+  vision_obs_keys: [img_left, img_right]
+  bc_weight: 1.0
+  bc_loss_type: smooth_l1
+  actor_coef: 0.0
+  warmup:
+    stereo_resnet: 5000
+  # DistillLiftTask exposes object_pos in aux_info -> the aux_object_pos target.
+  aux_specs:
+  - prediction_key: pred_object_pos
+    target_key: aux_object_pos
+    loss_type: l2
+    loss_coef: 50.0
+    normalize: true
+obs_groups:
+  obs:
+  - img_left
+  - img_right
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_goal
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - 5pt_hand2object
+  - last_actions
+  - fabric_q
+  - proprio_nominal_delta
+  teacher:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+embedding:
+  augmentation:
+    color:
+      enabled: true
+      aug_prob: 1.0
+      saturation_range: [0.5, 1.5]
+      contrast_range: [0.5, 1.5]
+      brightness_range: [0.85, 1.5]
+      hue_range: [-0.99, 0.99]
+    motion_blur:
+      enabled: true
+      aug_prob: 0.1
+      kernel_sizes: [9, 11, 13, 15, 17]
+    # dir is in the distillation_backgrounds tree (asset_trees above), pinned by the recipe.
+    background:
+      enabled: true
+      dir: asset-tree://distillation_backgrounds/voc_resized
+      aug_prob: 0.5
+      max_pool: 500

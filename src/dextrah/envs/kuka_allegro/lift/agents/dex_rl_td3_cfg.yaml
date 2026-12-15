@@ -1,0 +1,195 @@
+# TD3 on the dextrah Kuka-Allegro lift task (Dextrah-KukaAllegro-Pose-Lift-Program), fully recurrent: the same actor, windows, ring, 3-step
+# returns and shared-trunk (Ni et al. / LSTM-TD3) critic as dex_rl_sac_cfg.yaml beside this file, with TD3's exploration and target.
+#
+# The measurements below were taken on dextrah's lift task before its program-env port; they have not been re-measured on the program task.
+# TUNED Oct 7-9 2026. Two knobs make the recurrent TD3 live on this task:
+# the actor learning rate 1.5e-4 (at 1e-3, SAC's rate, and at 3e-4 every run's actor gradient decayed to exactly zero within 20-140 min
+# while the critic kept fitting -- a deterministic tanh actor saturates and TD3 has no entropy term to pull it back) and target smoothing
+# noise 0.2 clipped at 0.5 (the shadow-hand recipe's 0.5 / 1.0 left one seed in three with a dead actor; the sharper target lifted
+# 5 of 5 seeds across the one-GPU round and production). Exploration stays the small fixed sigma 0.06 at the tanh mode. The critic's
+# memory LSTM stays 128 wide (the SAC file's 512 was not measured under TD3), so each member's integration layer reads 384.
+#
+# Measured (same pool, pins and days as the SAC file): ADR 50 at 327 / 345 min (4 GPUs x 4096, 2 seeds; 328-362 on one GPU, 3 seeds)
+# vs 326-328 for the 24-step SAC and 453 / 458 for PPO; success at ADR 10 / 30 0.82 / 0.78 (PPO 0.83 / 0.77); reward at ADR 30
+# 3157-3176 (PPO ~2970); within-level success noise 0.012-0.021. Pod fps 132k at 4 ranks, 20.1 GiB.
+#
+# Env counts and the budget as in dex_rl_sac_cfg.yaml: capacity_slots and min_complete_slots are sized for 4096 envs (override both
+# as key=value at another count); the launcher's wall-clock cap ends every run before num_updates.
+algorithm: td3
+rollout_horizon: 8   # logical windows link slots for burn_in + seq_length + n_step
+
+buffer:
+  window_mode: logical
+  capacity_slots: 368640   # 2,949,120 transitions (~3M) at T=8; a multiple of 4096 (header)
+  learner_read: zero_copy
+save_interval: 200
+save_best_after: 100
+save_best: true
+best_selector: {score: Info/in_success_region, group_by: Info/adr_num_increments, smoothing: 0.1, suffix: "adr{g}"}
+clip_actions: 1.0
+obs_dim: ???
+action_dim: ???
+critic_obs_dim: ???
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_state_noisy: ???
+    object_goal: ???
+    hand2object: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    concat:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_state_noisy
+      - object_goal
+      - hand2object
+      - last_actions
+      - fabric_q
+      - nominal_delta_noisy
+      outputs: [obs_concat]
+    encoder:
+      # The teacher's actor: obs -> LSTM 1024 -> LayerNorm -> cat(out, obs) -> MLP [512, 512] (elu).
+      _include: dexrl:blocks/encoders/lstm.yaml
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      activation: elu
+      concat_output: true
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      input_dim: 512
+      action_dim: ${action_dim}
+      sigma_mode: fixed
+      fixed_sigma: 0.06
+      log_std_bounds: [-5.0, 2.0]
+      squash: truncated
+      tanh_loc: true
+      action_bounds: ???
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        loc: loc
+        scale: scale
+        action: action
+        mode: mode
+        log_prob: log_prob
+        entropy: entropy
+q_critic:
+  num_critics: 2
+  normalize_input: true
+  optimizer: {type: torch.optim.Adam, lr: 1.5e-3, fused: true, capturable: true}
+  lr_scheduler: null
+  obs_specs:
+    critic_obs: {shape: ['${critic_obs_dim}'], dtype: float32}
+  trunk:
+    # Shared by both Q heads, built once with one Polyak copy and unrolled once per use (the header).
+    graph:
+      sa_concat:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [critic_obs, action]
+        outputs: [sa_input]
+      sa_encoder:
+        _include: dexrl:blocks/encoders/mlp.yaml
+        input_dim: ${eval:'${critic_obs_dim} + ${action_dim}'}
+        hidden_dims: [512, 512, 256]
+        inputs: [sa_input]
+        outputs: {embedding: sa_emb}
+      memory:
+        _include: dexrl:blocks/encoders/lstm.yaml
+        input_dim: ${critic_obs_dim}
+        lstm_units: 128
+        mlp_units: []
+        activation: elu
+        inputs: {x: critic_obs, dones: _dones}
+        predict_inputs: {x: critic_obs}
+        outputs: {embedding: h_emb}
+      fuse:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [sa_emb, h_emb]
+        outputs: [q_fused]
+  graph:
+    # Per member: the integration layer and the head.
+    post:
+      _include: dexrl:blocks/encoders/mlp.yaml
+      input_dim: 384   # 256 + 128
+      hidden_dims: [256]
+      interlayer_norm: true
+      activation: elu
+      inputs: [q_fused]
+      outputs: {embedding: q_head_in}
+    q_head:
+      _include: dexrl:blocks/value_heads/categorical.yaml
+      input_dim: 256
+      num_atoms: 101
+      v_min: -6.0
+      v_max: 6.0
+      inputs: {emb: q_head_in}
+      outputs: {value: value}
+# The roles are the task's lift teacher channels (KA_LIFT_TEACHER, obs_layouts.py).
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta
+algo_cfg:
+  replay:
+    min_complete_slots: 12288    # three rounds of 4096 envs hold the burn_in + seq_length + n_step = 19 span at T=8
+  policy_loss: td3
+  actor_action: mode
+  actor_q_reduction: min
+  gamma: 0.99
+  n_step: 3
+  batch_size: 1024   # WINDOWS: 1024 x seq_length 8 = 8,192 transitions per gradient step
+  gradient_steps: 8
+  policy_delay: 1
+  max_grad_norm: 1.0
+  q_divergence_limit: 1000000.0
+  # The actor's rate: 1e-3 and 3e-4 saturate the deterministic actor on this task (header).
+  optimizer: {type: torch.optim.Adam, lr: 1.5e-4, fused: true, capturable: true}
+  lr_scheduler: null
+  target:
+    tau: 0.1
+    update_freq: 1
+    reduction: min
+    policy_source: lagged
+    # std / clip in units of the action half-range: sharper than the shadow-hand LSTM recipe's 0.5 / 1.0 (header).
+    action_noise: {std: 0.2, clip: 0.5}
+  entropy:
+    enabled: false
+  recurrent:
+    seq_length: 8
+    burn_in: 8
+    state_init: stored
+    critic_state_init: zero
+    stride: 8
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal]}
+    reward: {enabled: true, mode: return_std, g_max: 6.0}
+  num_updates: 200000   # above any wall-clock cap (header); there is no schedule to land
+  amp: false
+  compile_mode: default
+  cuda_graph: true

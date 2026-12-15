@@ -1,0 +1,59 @@
+Dex README artwork
+
+dex-banner.svg is a self-contained SVG composition for the repository README and the
+documentation share preview. Its accessible title and description identify the images
+as simulation recordings. The Dex mark (a four-node pull graph) and the layout are
+original vector art, NVIDIA-authored and distributed under the licence of this
+repository; the composition follows the DexRL README banner.
+
+Source: the DexScale paper website, authored by NVIDIA (source repository not public)
+Source commit: 28adfb4ec2ce4eeff4c6912801f43b2cefd69c34
+Source directory: public/media/
+The recordings are the project's own simulation footage (NVIDIA-authored).
+
+The two original posters are copied byte-for-byte. The third panel is one video frame
+decoded at full resolution to lossless WebP, with no scaling, retouching, recoloring or
+generated content. Each local WebP is embedded byte-for-byte in the SVG; SVG viewports
+crop the display without altering the source pixels. No image, font or script is
+fetched from another server.
+
+rizon-physx-v4.webp
+  Scene: Rizon-Sharpa Lift in PhysX simulation
+  Source: public/media/rizon-physx-v4.webp
+  SHA-256 of embedded/local WebP: 0c107ce86d5cccd9968e5773e48de918896e577a564f431a7930b5b14a0ae9a3
+  SVG viewport: source x=695.0000, y=0.0000, width=810.0000, height=1080.0000 pixels.
+
+rizon-newton.webp
+  Scene: Rizon-Sharpa Lift in Newton simulation
+  Source: public/media/rizon-newton.webp
+  SHA-256 of embedded/local WebP: 37106ec7db5c035f3093c74d9668688298e1f805e54973d3d8ea263605c85dfa
+  SVG viewport: source x=520.0000, y=0.0000, width=1152.0000, height=1080.0000 pixels.
+
+rizon-rtx-left-4.17s.webp
+  Scene: the stereo student's left camera, RTX rendering, hand holding the object
+  Source: public/media/rizon-rtx-left.mp4
+  SHA-256 of embedded/local WebP: fd2fa05605daff1b652d5ba36856602f233f6e643e9a725c459c671650353dde
+  SVG viewport: source x=135.0000, y=0.0000, width=505.2632, height=480.0000 pixels.
+  Source video SHA-256: c384d91e03c7ecf39c80dbb1e99c8f9557873189b546c8cd38add418e2637968
+  Source frame: index 250 at 4.17 seconds (60 fps).
+
+Frame extraction (run against the pinned source video):
+
+ffmpeg -i public/media/rizon-rtx-left.mp4 -vf 'select=eq(n\,250)' -frames:v 1 -c:v libwebp -lossless 1 rizon-rtx-left-4.17s.webp
+
+To update artwork, replace the selected source files and data:image/webp;base64
+payloads together, update hashes and the accessible description, then review both
+standalone and narrow README rendering. These recordings make no performance,
+real-world deployment or hardware-validation claim.
+
+Documentation share preview
+
+social-preview.png is a 1200 x 630 browser raster export of dex-banner.svg. The vector
+is displayed at 1200 x 540, centered vertically on a #f5f8f2 background, with no change
+to its imagery or layout. It uses the same recordings and attribution described above.
+Exported with headless Chrome at device scale 1; no generated or retouched pixels.
+PNG SHA-256: 92aa001eedc8aa1318d61d27e615093491c120b7f34cb59f4fa5742cd58d0778
+
+Re-export after changing the README banner: open an HTML wrapper with a 1200 x 630
+viewport, zero body margin, the background above and a centered 1200 x 540 img
+referencing the SVG, then capture the viewport as PNG.

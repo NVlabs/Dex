@@ -1,0 +1,34 @@
+# Rizon4s-Sharpa cspace reposing pretraining (gravity anneal, a sixteen-policy filesystem PBT population)
+# on Dextrah-RizonSharpa-Cspace-Reposing-Gravity-Anneal-Program, with the RS dex-rl reposing PPO yaml plus
+# a PBT block (its gates and ten mutations; objective true_objective).
+#
+# Every published population snapshot and its best-archive copy carries a _meta.pkl sidecar
+# (CheckpointMetadata, the ADR level at publication). pbt.enabled is not stated: the launcher's --pbt
+# fan-out sets it with each policy's identity, and the yaml spells false so --smoke runs the block inert.
+#
+# Population (docs/manual/reference-cluster.md, PBT):
+#   python -m dextrah.training.launch --profile configs/local/osmo.toml --pool <pool> --num_gpus 8 \
+#       --workflow_name <label> --pbt --pbt_root <shared mount>/$USER/workspace_dextrah_pbt/<sweep> \
+#       --recipe_yaml configs/train/cspace_reposing/rizon_sharpa_reposing_pretrain_pbt.yaml \
+#       -- --wandb_project=<project>
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/cspace_reposing/rizon_sharpa_reposing_pretrain_pbt.yaml
+
+assets:
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-Cspace-Reposing-Gravity-Anneal-Program
+config_path: src/dextrah/envs/rizon_sharpa/cspace_reposing/agents/dex_rl_reposing_pbt_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept-rs-reposing-primitives-pbt]
+experiment_name: rizon_sharpa_reposing_pretrain_pbt
+hydra_args:
+  pbt.num_policies: 16
+  # With the evaluation viewport video on, every 8-GPU x 4096-env policy was killed for memory
+  # at simulation start at a 900Gi request; without it the population trains. Play a
+  # checkpoint for video.
+  evaluation.video.enabled: false

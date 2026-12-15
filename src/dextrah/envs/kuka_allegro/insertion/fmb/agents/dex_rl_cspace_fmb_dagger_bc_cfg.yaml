@@ -1,0 +1,142 @@
+# Kuka-Allegro cspace FMB warm-start: 40k iterations of pure BC on the
+# reposing teacher's action means, mixed teacher/student rollouts, lr 1e-4.
+#
+# Pure BC via DAgger: actor_coef 0 registers only the BC loss, states: []
+# builds no critic, and rollout_horizon 1 / num_epochs 1 / minibatch_size null
+# (auto: one full num_envs batch) take one gradient step per env step.
+# rollout_action_mode: mixed_mean — per env per step the env executes
+# the teacher's or the student's action mean with p=0.5.
+#
+# The teacher is a cspace reposing checkpoint; obs_groups.teacher lists
+# its 307-D obs, which the FMB env produces at exactly these widths.
+# perform_surgery stays off: the teacher's obs space differs from the
+# student's, so the normalizer copy would refuse missing channels, and copying
+# the teacher's sigma would defeat log_std_init -2.0. Pure BC
+# gives log_std no gradient, so it holds -2.0 through this phase.
+algorithm: dagger
+rollout_horizon: 1
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 2000
+clip_actions: 1.0
+# Deterministic-policy evaluation (Eval/* metrics + a viewport video per
+# segment): 1 episode every 20 — ~5% env-time overhead vs the 2:1 default —
+# plus two early segments for warm-start quality signal.
+evaluation:
+  enabled: true
+  frequency_episodes: 20.0
+  duration_episodes: 1.0
+  early_episodes: [2.0, 5.0]
+  video:
+    enabled: true
+    type: viewport
+    num_timesteps_to_record: -1
+    upload_to_wandb: true
+    viewport:
+      resolution: [1280, 720]
+      origin_type: env
+      env_index: 0
+      eye: null
+      lookat: null
+obs_dim: ???
+action_dim: ???
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_goal: ???
+    last_actions: ???
+    fabric_q: ???
+    contact_forces_obs: ???
+    object_goal_quat: ???
+    pc_obs: ???
+    board_pose: ???
+    object_target_contact_force: ???
+  graph:
+    concat:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_goal
+      - last_actions
+      - fabric_q
+      - contact_forces_obs
+      - object_goal_quat
+      - pc_obs
+      - board_pose
+      - object_target_contact_force
+      outputs: [obs_concat]
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      # The actor re-injects the obs after the LSTM
+      # (MLP input = 1024 + obs_dim).
+      concat_output: true
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs: {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+      log_std_init: -2.0
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+algo_cfg:
+  amp: false
+  optimizer:
+    type: torch.optim.Adam
+    lr: 1.0e-04
+  num_updates: 40000
+  minibatch_size: null
+  num_epochs: 1
+  max_grad_norm: 1.0
+  normalization:
+    obs: {enabled: true, clip: 5.0}  # clamps the normalized obs at ±5
+  seq_length: 1
+  shuffle_data: false
+  bc_weight: 1.0
+  bc_loss_type: mse
+  actor_coef: 0.0
+  rollout_action_mode: mixed_mean
+  perform_surgery: false
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_goal
+  - last_actions
+  - fabric_q
+  - contact_forces_obs
+  - object_goal_quat
+  - pc_obs
+  - board_pose
+  - object_target_contact_force
+  states: []
+  teacher:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_pos_noisy
+  - object_rot_noisy
+  - object_goal
+  - multi_object_idx_onehot
+  - object_scale
+  - last_actions
+  - fabric_q
+  - contact_forces_obs
+  - object_goal_quat
+  - pc_obs

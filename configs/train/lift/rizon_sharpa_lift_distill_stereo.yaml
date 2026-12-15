@@ -1,0 +1,30 @@
+# Rizon-Sharpa stereo RGB and proprioception DAgger student, imitating a teacher trained
+# from rizon_sharpa_lift_teacher.yaml. Every launch supplies --teacher_ckpt as a local
+# path or wandb: reference. The task cfg selects shared object prototypes.
+#
+# Pins the distillation asset trees under assets: dome-light HDR, table/object
+# textures and background images. Camera dimensions and jitter live in the task cfg.
+
+# Local sanity run:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 --recipe_yaml configs/train/lift/rizon_sharpa_lift_distill_stereo.yaml -- --teacher_ckpt=<path>
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: dagger
+task: Dextrah-RizonSharpa-Lift-Distill-Program
+config_path: src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_dagger_cfg.yaml
+num_envs: 192
+seed: -1
+wandb_project: ???
+experiment_name: rs_lift_program_distill_stereo
+teacher_ckpt: ???
+hydra_args:
+  # one-step rollouts: the student imitates the teacher's action per step
+  rollout_horizon: 1
+  algo_cfg.seq_length: 1
+  algo_cfg.num_epochs: 1
+  # the full one-step batch (192 envs x horizon 1); the yaml's minibatch is
+  # sized for 4096 envs
+  algo_cfg.minibatch_size: 192

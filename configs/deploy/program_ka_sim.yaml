@@ -1,0 +1,36 @@
+# Program-run deploy, sim plant — machine facts only.
+# A run carrying deployment_plan.json deploys through the program path: the
+# program sim worker and the program robot process (DEPLOYMENT.md, "Program
+# launch"). Everything else derives from the run's artifacts.
+#
+# The sim plant's mode is the launcher's --lockstep, not a yaml key:
+# off, the default, free-runs; step
+# pairs each control boundary with the robot's command.
+#
+# Sim-only operator views: the launcher's --gui opens the worker's Kit viewport,
+# and a viser: block may add truth_port: <port> for the object's simulated pose.
+#
+# The robot process boots the policy, which drives from the first tick.
+#
+# TEMPLATE: set wandb.run to a trained KA lift stereo program student's run
+# (Dextrah-KukaAllegro-Pose-Lift-Distill-Program); without it resolution refuses,
+# naming the missing key. A local run: set cache_root to the directory holding
+# its train-logs dir and wandb.run to that dir's name; wandb.entity is still
+# required (resolution refuses '???' before it reads cache_root).
+wandb:
+  entity: ???               # your W&B entity; resolution refuses '???'
+  project: dextrah-unified
+  # run: <a KA lift stereo program student's run>
+plant: sim                  # the program sim worker, the one deploy plant
+device: cuda:0
+robot_shm: program_ka_sim   # the worker creates it, and program_ka_sim_<port> per plan camera
+bind_address: 127.0.0.1     # every socket binds it: the sim run's peers share this machine
+cameras: {}                 # sim camera SHM; or {<cell camera key>: <tcp port>} for external ZMQ
+                            # with one PULL port per cell camera the run records, by cell
+                            # camera key (left: 5580, right: 5581). Before the launcher, start
+                            # robot-control publishers on the existing two-part wire at the
+                            # image size recorded by the run.
+                            # Verify each camera image before policy: equal-size cameras on
+                            # swapped publisher ports cannot be detected by the host.
+cell: kuka_allegro          # the robot's profile name (dextrah.robots.ROBOT_CELLS; RS: rizon4s_sharpa),
+                            # held against the run's plan before any spawn

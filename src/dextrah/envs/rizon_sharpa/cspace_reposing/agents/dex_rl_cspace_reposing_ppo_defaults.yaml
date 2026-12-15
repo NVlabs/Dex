@@ -1,0 +1,30 @@
+# Shared PPO defaults for the reposing teacher and its PBT variant.
+amp: false
+gamma: 0.99
+lam: 0.95
+optimizer:
+  type: torch.optim.Adam
+  lr: 0.001
+lr_scheduler:
+  type: dex_rl.utils.lr_scheduler.AdaptiveLRScheduler
+  kl_threshold: 0.0155
+  schedule_type: legacy
+  lr_min: 1.0e-6
+  lr_max: 1.0e-2
+num_updates: 750000
+clip_eps: 0.2
+value_coef: 2.0
+entropy_coef: 0.001
+minibatch_size: 32768
+num_epochs: 5
+max_grad_norm: 1.0
+normalization:
+  obs: {enabled: true, clip: 5.0}  # clamps the normalized obs at ±5
+  reward: {enabled: true, mode: scalar, scale: 0.01}
+  value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+  advantage: {enabled: true, scope: rollout}
+clip_value: true
+bounds_loss_coef: 0.0001
+bound_loss_type: regularisation
+seq_length: 16
+shuffle_data: false

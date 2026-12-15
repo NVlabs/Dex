@@ -1,0 +1,36 @@
+# Kuka-Allegro reposing with gravity annealing and an eight-policy filesystem PBT
+# population. The arm runs at full speed with a fixed table and the task's friction
+# range. PBT optimizes true_objective.
+#
+# Population snapshots and best-archive copies carry ADR metadata in _meta.pkl.
+# The launcher sets pbt.enabled and each policy's identity during --pbt fan-out;
+# the agent default leaves the block inactive for --smoke.
+
+# Population (docs/manual/reference-cluster.md, PBT):
+#   python -m dextrah.training.launch --profile configs/local/osmo.toml --pool <pool> --num_gpus 8 \
+#       --workflow_name <label> --pbt --pbt_root <shared mount>/$USER/workspace_dextrah_pbt/<sweep> \
+#       --recipe_yaml configs/train/cspace_reposing/kuka_allegro_reposing_pretrain_pbt.yaml \
+#       -- --wandb_project=<project>
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/cspace_reposing/kuka_allegro_reposing_pretrain_pbt.yaml
+
+assets:
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: ppo
+task: Dextrah-KukaAllegro-Cspace-Reposing-Gravity-Anneal-Program
+config_path: src/dextrah/envs/kuka_allegro/cspace_reposing/agents/dex_rl_reposing_pbt_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept2-ka-reposing-primitives-pbt]
+experiment_name: kuka_allegro_reposing_pretrain_pbt
+hydra_args:
+  pbt.num_policies: 8
+  # With the evaluation viewport video on, rank 0's renderer runs out of GPU memory at the first
+  # evaluation at 4096 envs: rendering the moving scene builds per-env robot geometry. Play a
+  # checkpoint for video.
+  evaluation.video.enabled: false
+  env.adr_custom_cfg_dict.fabric_params.arm_speed_scale: [1.0, 1.0]

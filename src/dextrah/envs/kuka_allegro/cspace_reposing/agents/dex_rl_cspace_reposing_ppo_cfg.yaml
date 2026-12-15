@@ -1,0 +1,189 @@
+# Kuka-Allegro cspace reposing PPO teacher (dex_rl_reposing_pbt_cfg.yaml adds
+# a pbt block to it).
+#
+# Hyperparameters: adaptive-legacy LR at kl 0.01, value_coef 2.0,
+# rollout_horizon 32 / seq_length 16 / num_epochs 5. The unset score_to_win
+# means no early stop, and dex-rl bootstraps truncated episodes natively.
+# The privileged critic uses concat_output: true.
+algorithm: ppo
+rollout_horizon: 32
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+# Keep a success-scored best checkpoint per ADR level (not a single reward
+# peak — ADR ramps difficulty so a global argmax anchors on the trivial
+# opening phase).
+save_best: true
+best_selector:
+  score:     Info/in_success_region
+  group_by:  Info/adr_num_increments
+  smoothing: 0.1
+  suffix:    "adr{g}"
+clip_actions: 1.0
+# Deterministic-policy evaluation (Eval/* metrics + a viewport video per
+# segment): 1 episode every 20 — ~5% env-time overhead vs the 2:1 default —
+# plus two early segments for warm-start quality signal.
+evaluation:
+  enabled: true
+  frequency_episodes: 20.0
+  duration_episodes: 1.0
+  early_episodes: [2.0, 5.0]
+  video:
+    enabled: true
+    type: viewport
+    num_timesteps_to_record: -1
+    upload_to_wandb: true
+    viewport:
+      resolution: [1280, 720]
+      origin_type: env
+      env_index: 0
+      eye: null
+      lookat: null
+obs_dim: ???
+action_dim: ???
+critic_obs_dim: ???
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_pos_noisy: ???
+    object_rot_noisy: ???
+    object_goal: ???
+    multi_object_idx_onehot: ???
+    object_scale: ???
+    last_actions: ???
+    fabric_q: ???
+    contact_forces_obs: ???
+    object_goal_quat: ???
+    pc_obs: ???
+  graph:
+    concat:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_pos_noisy
+      - object_rot_noisy
+      - object_goal
+      - multi_object_idx_onehot
+      - object_scale
+      - last_actions
+      - fabric_q
+      - contact_forces_obs
+      - object_goal_quat
+      - pc_obs
+      outputs: [obs_concat]
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: false
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs: {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+algo_cfg:
+  amp: false
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.001
+  lr_scheduler:
+    type: dex_rl.utils.lr_scheduler.AdaptiveLRScheduler
+    kl_threshold: 0.01
+    schedule_type: legacy
+    lr_min: 1.0e-6
+    lr_max: 1.0e-2
+  num_updates: 750000
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.001
+  minibatch_size: 32768
+  num_epochs: 5
+  max_grad_norm: 1.0
+  normalization:
+    obs: {enabled: true, clip: 5.0}  # clamps the normalized obs at ±5
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+  clip_value: true
+  bounds_loss_coef: 0.0001
+  bound_loss_type: regularisation
+  seq_length: 16
+  shuffle_data: false
+critic:
+  num_epochs: 5
+  minibatch_size: 32768
+  # No lr_scheduler: the critic trains at a constant 5e-5.
+  optimizer:
+    type: torch.optim.Adam
+    lr: 5.0e-05
+  clip_value: true
+  normalize_input: true
+  shuffle_data: false
+  obs_specs:
+    critic_obs: ???
+  graph:
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: critic_obs, dones: _dones}
+      predict_inputs: {x: critic_obs}
+      outputs: {embedding: priv_emb}
+      input_dim: ${critic_obs_dim}
+      lstm_units: 2048
+      mlp_units: [1024, 512]
+      before_mlp: false
+      concat_input: true
+      concat_output: true
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: priv_emb}
+      outputs: {value: value}
+      # MLP-first critic with obs re-injected around the LSTM: the embedding
+      # is cat(lstm_out, critic_obs).
+      input_dim: ${eval:'${critic_obs_dim} + 2048'}
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_pos_noisy
+  - object_rot_noisy
+  - object_goal
+  - multi_object_idx_onehot
+  - object_scale
+  - last_actions
+  - fabric_q
+  - contact_forces_obs
+  - object_goal_quat
+  - pc_obs
+  states:
+  - proprio
+  - object_state
+  - object_goal
+  - multi_object_idx_onehot
+  - object_scale
+  - last_actions
+  - fabric_q
+  - measured_joint_torque
+  - contact_forces_obs
+  - object_goal_quat
+  - pc_obs

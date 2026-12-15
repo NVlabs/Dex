@@ -1,0 +1,47 @@
+# DAgger BC on Dextrah-KukaAllegro-Cspace-FMB-BC-Program (the task with the reposing teacher's
+# channels as the teacher role), then PPO on Dextrah-KukaAllegro-Cspace-FMB-Program from the BC checkpoint
+# (the launcher fills --init_policy_ckpt; docs/manual/reference-recipes.md "Stage chains").
+#
+# Teacher: every launch states it, -- --teacher_ckpt=<ref>; it reaches both stages, and
+# only the BC stage consumes it.
+# Both tasks truncate at success (the KA spec's goal), and the BC task anneals the goal
+# path and holds its curriculum. ADR resumes from 20 in PPO and advances.
+#
+# --smoke reads minibatch sizes and critic-only warm-up from the agent yaml, then
+# shrinks the batches and zeroes the warm-up. Recipes only override changed values.
+
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/kuka_allegro_insertion_posttrain_fmb.yaml -- --teacher_ckpt=<ref>
+
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+task: Dextrah-KukaAllegro-Cspace-FMB-Program
+num_envs: 4096
+seed: -1
+wandb_project: ???
+stages:
+  bc:
+    algorithm: dagger
+    distill_modality: state
+    task: Dextrah-KukaAllegro-Cspace-FMB-BC-Program
+    config_path: src/dextrah/envs/kuka_allegro/insertion/fmb/agents/dex_rl_cspace_fmb_dagger_bc_cfg.yaml
+    teacher_ckpt: ???
+    experiment_name: kuka_allegro_insertion_posttrain_fmb_bc
+    hydra_args:
+      env.starting_adr_increments: 20
+      # With the evaluation viewport video on, rank 0's renderer runs out of GPU memory at the
+      # first evaluation at 4096 envs: rendering the moving scene builds per-env robot geometry.
+      # Play a checkpoint for video.
+      evaluation.video.enabled: false
+  ppo:
+    handoff: init_policy_ckpt
+    algorithm: ppo
+    config_path: src/dextrah/envs/kuka_allegro/insertion/fmb/agents/dex_rl_insertion_ppo_cfg.yaml
+    experiment_name: kuka_allegro_insertion_posttrain_fmb_ppo
+    hydra_args:
+      env.starting_adr_increments: 20        # the BC stage's start, restated
+      evaluation.video.enabled: false

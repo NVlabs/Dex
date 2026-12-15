@@ -1,0 +1,14 @@
+# Pinned folders for explicitly marked file readers and simulator probes.
+# tests/conftest.py fetches only the trees named by each test's asset_trees marker.
+kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+rizon_sharpa_tactile: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile
+scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+cube_assets: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets
+visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+lw_test_tube_insertion_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/lw_test_tube_insertion_rl
+bookshelf_design12_s09_shoe_placement_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl
+micro_motor_rotor_stator_insertion_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl
+plug_socket_insertion_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl
+rest_poses: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/derived/rest_poses

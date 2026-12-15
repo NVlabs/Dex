@@ -1,0 +1,17 @@
+# Kuka-Allegro lift TD3 on the program path via dex_rl: the tuned recurrent TD3
+# (the SAC recipe's actor, windows and ring; recorded and compiled). Its agent yaml carries
+# every training value and a budget above any wall-clock cap, so every launch bounds it
+# with algo_cfg.num_updates.
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: td3
+task: Dextrah-KukaAllegro-Pose-Lift-Program
+config_path: src/dextrah/envs/kuka_allegro/lift/agents/dex_rl_td3_cfg.yaml
+num_envs: 4096
+seed: 42
+wandb_project: ???
+experiment_name: ka_lift_program_td3
+hydra_args: {}

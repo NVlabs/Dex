@@ -1,0 +1,186 @@
+# Droid lift program stereo DAgger student on the task's ordered Dict channels
+# (DROID_LIFT_STUDENT, src/dextrah/envs/droid/lift/obs_layouts.py): obs = the student policy
+# channels, states = the teacher's critic channels, teacher = the teacher policy channels
+# (DROID_LIFT_TEACHER) the DAgger teacher is built from. The normalizer ignores object_goal and
+# the images. The values are the existing Droid students': the KA dex-rl stereo student with
+# the 3-point hand-to-object teacher observation, the Droid augmentation set and the Droid
+# backbone warmup. The task cfg states the truncation at success. Pure BC (actor_coef 0), so no
+# critic.
+algorithm: dagger
+rollout_horizon: 24
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+clip_actions: 1.0
+action_dim: ???
+# Flat policy observations the graph concatenates beside the stereo embedding.
+state_obs_keys:
+- joint_pos_noisy
+- arm_0_fk_pos_noisy
+- object_goal
+- last_actions
+- fabric_q
+- nominal_delta_noisy
+state_obs_dim: ???
+policy:
+  requires_cameras: true
+  obs_specs:
+    img_left: ???
+    img_right: ???
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_goal: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  # ResNet stereo tokens fused by cross-view attention, the flat state observations named by
+  # state_obs_keys, an LSTM, and auxiliary heads off a shared trunk. The aux heads come last,
+  # since dex-rl requires every head after the last non-head block.
+  graph:
+    stereo_resnet:
+      _include: dexrl:blocks/encoders/image_encoder.yaml
+      inputs: [img_left, img_right]
+      outputs: [left_tokens, right_tokens]
+      freeze: true
+    stereo_fusion:
+      _include: dexrl:blocks/fusion/multiview_fusion.yaml
+      inputs: [left_tokens, right_tokens]
+      outputs: {embedding: stereo_emb}
+    concat_state:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: ${state_obs_keys}
+      outputs: [state_obs_flat]
+    concat_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [state_obs_flat, stereo_emb]
+      outputs: [obs_stereo]
+    lstm_encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_stereo, dones: _dones}
+      predict_inputs: {x: obs_stereo}
+      outputs: {embedding: emb}
+      input_dim: ${eval:'${state_obs_dim} + 64'}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    concat_emb_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [emb, state_obs_flat, stereo_emb]
+      outputs: [emb_with_obs]
+    # Aux targets share one MLP trunk and each get a linear output head.
+    aux_trunk:
+      _include: dexrl:blocks/encoders/mlp.yaml
+      inputs: [emb_with_obs]
+      outputs: {embedding: aux_emb}
+      input_dim: ${eval:'512 + ${state_obs_dim} + 64'}
+      hidden_dims: [512, 256]
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+    aux_object_pos:
+      _include: dexrl:blocks/heads/mlp.yaml
+      inputs: {emb: aux_emb}
+      outputs: {prediction: pred_object_pos}
+      input_dim: 256
+      hidden_dims: []
+      output_shape: "${chunk_shape:${policy.graph.action_head.action_chunk_size},3}"
+algo_cfg:
+  num_updates: 30000
+  amp: false
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.0001
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.0
+  minibatch_size: 24576
+  num_epochs: 5
+  max_grad_norm: 1.0
+  clip_value: true
+  bounds_loss_coef: 0.0
+  bound_loss_type: none
+  seq_length: 24
+  shuffle_data: true
+  perform_surgery: true
+  vision_obs_keys: [img_left, img_right]
+  bc_weight: 1.0
+  bc_loss_type: smooth_l1
+  actor_coef: 0.0
+  warmup:
+    stereo_resnet: 2000
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal, img_left, img_right]}
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+  # One aux_specs entry per aux head of the policy graph.
+  aux_specs:
+  - prediction_key: pred_object_pos
+    target_key: aux_object_pos
+    loss_type: l2
+    loss_coef: 50.0
+    normalize: true
+obs_groups:
+  obs:
+  - img_left
+  - img_right
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_goal
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - hand_forces
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - 3pt_hand2object
+  - last_actions
+  - fabric_q
+  - proprio_nominal_delta
+  teacher:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - 3pt_hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+# Background replacement is off: the Droid students are compared against runs trained without
+# it. Switching it on needs DepthCameraMaskCfg on both eyes (program_env_cfg.py renders none).
+embedding:
+  augmentation:
+    color:
+      enabled: true
+      aug_prob: 1.0
+      saturation_range: [0.5, 1.5]
+      contrast_range: [0.5, 1.5]
+      brightness_range: [0.85, 1.5]
+      hue_range: [-0.99, 0.99]
+    motion_blur:
+      enabled: true
+      aug_prob: 0.1
+      kernel_sizes: [9, 11, 13, 15, 17]
+    background:
+      enabled: false

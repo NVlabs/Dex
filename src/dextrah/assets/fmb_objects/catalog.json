@@ -1,0 +1,1790 @@
+{
+  "schema_version": 6,
+  "catalog_name": "fmb_objects",
+  "provenance": {
+    "repository_import_commit": "5f8f6d7fd90b9c828366993cf158bebfcfb52382",
+    "repository_import_source": "dextrah-lab-internal, as recorded by the importing commit",
+    "public_benchmark_reference": "https://functional-manipulation-benchmark.github.io/files/index.html#materials-cad-files",
+    "public_benchmark_license": "CC BY 4.0",
+    "binary_asset_license_status": "USD/peg93.usd and USD/board571.usd are tessellations of the public CAD's peg.step Body93 and peg_board.step Body57 (1), shown by geometry; they ship under CC BY 4.0 (ATTRIBUTION.md)",
+    "verified_public_cad_derivatives": {
+      "star_peg_body18": {
+        "source_file": "peg.step",
+        "source_sha256": "b1ca6ec178920e87b0e1410aaa5a37f4d1e370ca1d6ab985630434ba5f45e8e7",
+        "source_body": "Body18",
+        "historical_asset_sha256": "9b1d59b2027dfe12bf0e93143e88a759aa331b5c9525cfec07c219cfca9cc042",
+        "historical_repository_source_commit": "3af77ee9cee26de6c38503ea09abb9323df93d9c",
+        "current_asset": "Regenerated on the insertion symmetry axis; see conversion_manifest.json"
+      }
+    },
+    "board571_public_cad_conversion": {
+      "manifest": "conversion_manifest.json",
+      "manifest_sha256": "7a5cc07c3876f1ea3d22317d198a996a08ccb78ff07bff7ad2a74fb6a6f7029a",
+      "generated_asset_count": 17,
+      "relation_pose_status": "CAD design seeds; pending batched Isaac settle/contact validation"
+    },
+    "suite2_internal_assets": {
+      "manifest": "suite2_asset_manifest.json",
+      "reference_repository_commit": "63bf2fd8fffc4ad4807bbc2f6aa5212a5126e07a",
+      "asset_pair_count": 5,
+      "license_status": "NVIDIA-internal lineage; not claimed as public FMB CC BY derivatives"
+    },
+    "historical_reward_geometry": {
+      "peg93_half_extents_m": [
+        0.05,
+        0.03,
+        0.2
+      ],
+      "runtime_usage": "record only; runtime keypoints use per-asset keypoint geometry"
+    },
+    "internal_dataset_assets": "Four internally sourced pairs (LW test tube/rack, S09 shoe/bookshelf design 12, micro-motor rotor/stator, power plug/socket) are thin wrappers that ship at the roots of the dataset trees whose geometry they reference; each entry names that tree. The IKEA FIXA hammer/toolbox pair is in the private ikea_fixa_toolset_rl tree and is not in this catalog."
+  },
+  "assets": [
+    {
+      "name": "peg93",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/peg93.usd",
+      "sha256": "5528547cb5cdc42335edfdfc552944346d0ca45447934ce97a41045fad7f95af",
+      "default_prim": "/peg93",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.0264,
+        0.0099,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.0264,
+        0.0099,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "star_peg_body18",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/star_peg_body18.usda",
+      "sha256": "6144f1a78d7a30be0ca2ed0f524fc6084c6bcc4ae0ba856f382b1b387eb1a3cb",
+      "default_prim": "/star_peg_body18",
+      "canonical_quat_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.021975844,
+        0.022957742,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.021975844,
+        0.022957742,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 5,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "name": "rectangle_peg_body24",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/rectangle_peg_body24.usda",
+      "sha256": "c2e99fceb88b30d00d73152fe58c33c3556a3835d88dfb1eea06e47941561886",
+      "default_prim": "/rectangle_peg_body24",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.02016,
+        0.01296,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.02016,
+        0.01296,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "rectangle_peg_body45",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/rectangle_peg_body45.usda",
+      "sha256": "44fb7a341e9364fd123a985e106e3bdfd6b13dd7e32f5e85a4bb9b11888c2730",
+      "default_prim": "/rectangle_peg_body45",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.02016,
+        0.01296,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.02016,
+        0.01296,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "round_peg_body16",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/round_peg_body16.usda",
+      "sha256": "9ec1da73ba7f9d41c8b547093b172aad25a448f9cc1c191e8f7469082cb64def",
+      "default_prim": "/round_peg_body16",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.02016,
+        0.020153734,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.0,
+        0.0,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 0,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "round_peg_body46",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/round_peg_body46.usda",
+      "sha256": "ff6e39b2e75df0d8d6837904446acb24de9d436c158a48ca91261d7360fbfa6d",
+      "default_prim": "/round_peg_body46",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.02016,
+        0.020153734,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.0,
+        0.0,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 0,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "oval_peg_body27",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/oval_peg_body27.usda",
+      "sha256": "7e37beb5a4c604cd88b22d1dc0f7c3e155803156a9b8bbf04dd5509243b15b5d",
+      "default_prim": "/oval_peg_body27",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.021599501,
+        0.014399388,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.021599501,
+        0.014399388,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "oval_peg_body42",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/oval_peg_body42.usda",
+      "sha256": "6d2ac1bda7e2186be408f6184ed8bc4c6fceca0f5a8c600cf7a8745256215fe8",
+      "default_prim": "/oval_peg_body42",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.021599915,
+        0.014398796,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.021599915,
+        0.014398796,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "hexagon_peg_body17",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/hexagon_peg_body17.usda",
+      "sha256": "ab1a6bb79a8816af532672fd4dc3eb3318d30d52314071666323bfb6b4b5fe7b",
+      "default_prim": "/hexagon_peg_body17",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.018290457,
+        0.020673567,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.018290457,
+        0.020673567,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 6,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "hexagon_peg_body53",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/hexagon_peg_body53.usda",
+      "sha256": "d884dbd90db86d7b380bd9b6b01f946d6a21cae742f7017ed8579f6aa6ae993d",
+      "default_prim": "/hexagon_peg_body53",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.018290457,
+        0.020673567,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.018290457,
+        0.020673567,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 6,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "arch_peg_body25",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/arch_peg_body25.usda",
+      "sha256": "9c6e69e478a52d998e30fbbc9fee416c4c4628d1893e4900be67e0a2744e32c7",
+      "default_prim": "/arch_peg_body25",
+      "canonical_quat_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.024,
+        0.0144,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.024,
+        0.0144,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "name": "arch_peg_body48",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/arch_peg_body48.usda",
+      "sha256": "9a4c83e2342873ca9ecc2b9c6fcbb39c38ef5d89e11d376ce8f1e6c267294f82",
+      "default_prim": "/arch_peg_body48",
+      "canonical_quat_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.024,
+        0.0144,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.024,
+        0.0144,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "name": "square_circle_peg_body73",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/square_circle_peg_body73.usda",
+      "sha256": "73094a38079697044d675ad7e65026c16984c0e8de73af137f5593ade294dd4c",
+      "default_prim": "/square_circle_peg_body73",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.0264,
+        0.0099,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.0264,
+        0.0099,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "double_square_peg_body79",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/double_square_peg_body79.usda",
+      "sha256": "97baf3f9f9e95a907b252602b058ead7601d7101e8152dce4c8330f9be92e61c",
+      "default_prim": "/double_square_peg_body79",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.026500939,
+        0.010192669,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.026500939,
+        0.010192669,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "double_square_peg_body94",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/double_square_peg_body94.usda",
+      "sha256": "62c36a81db08d26f14e73736efba22efc4cbece711fb2d535177a6099f439947",
+      "default_prim": "/double_square_peg_body94",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.026500939,
+        0.010192669,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.026500939,
+        0.010192669,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 2,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "three_prong_peg_body80",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/three_prong_peg_body80.usda",
+      "sha256": "c070b53daaa73758dab0bed427351a11e5bd80e5ac2a4214984c41fb03b4f6df",
+      "default_prim": "/three_prong_peg_body80",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.0264,
+        0.028442047,
+        0.05
+      ],
+      "keypoint_half_extents_m": [
+        0.0264,
+        0.028442047,
+        0.05
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.05,
+      "yaw_symmetry_order": 3,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "three_prong_peg_body88",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/three_prong_peg_body88.usda",
+      "sha256": "1d7970493ac4f2619cef4da3120db528254d7f4284db63aa0b1dd67d185c6ded",
+      "default_prim": "/three_prong_peg_body88",
+      "canonical_quat_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.0264,
+        0.028442047,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.0264,
+        0.028442047,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 3,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "star_peg_body40",
+      "role": "manipulated_object",
+      "tree": "fmb_objects",
+      "usd_path": "USD/star_peg_body40.usda",
+      "sha256": "e0ae1ac5710ec49a5ee2c9bcb5a3debdc46f3a2082128f20a5fc11d3fecb20fd",
+      "default_prim": "/star_peg_body40",
+      "canonical_quat_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.021975844,
+        0.022957742,
+        0.075
+      ],
+      "keypoint_half_extents_m": [
+        0.021975844,
+        0.022957742,
+        0.075
+      ],
+      "grasp_offset_m": 0.025,
+      "base_offset_m": 0.075,
+      "yaw_symmetry_order": 5,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "end_flip_symmetric": true,
+      "end_flip_axis_local": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "name": "lw_test_tube",
+      "role": "manipulated_object",
+      "tree": "lw_test_tube_insertion_rl",
+      "usd_path": "lw_test_tube_flat_cap.usda",
+      "sha256": "5f36777a6521ec25831a2a3a440b872a425e7f91b5bfe673d823296edb62d614",
+      "default_prim": "/test_tube",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.0126,
+        0.0126,
+        0.05175
+      ],
+      "keypoint_half_extents_m": [
+        0.0126,
+        0.0126,
+        0.05175
+      ],
+      "grasp_offset_m": 0.02,
+      "base_offset_m": 0.05175,
+      "yaw_symmetry_order": 0,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "s09_shoe",
+      "role": "manipulated_object",
+      "tree": "bookshelf_design12_s09_shoe_placement_rl",
+      "usd_path": "bookshelf_shoe.usda",
+      "sha256": "2d20a21e0c4b63bc2fd64f8adc16faa7183bc6de8185c442baa855da17a49b54",
+      "default_prim": "/shoe",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.05697545,
+        0.140785038,
+        0.105382919
+      ],
+      "keypoint_half_extents_m": [
+        0.057268,
+        0.142054,
+        0.053039
+      ],
+      "grasp_offset_m": 0.0529,
+      "base_offset_m": 0.0,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "micro_motor_rotor",
+      "role": "manipulated_object",
+      "tree": "micro_motor_rotor_stator_insertion_rl",
+      "usd_path": "micro_motor_rotor.usda",
+      "sha256": "e30e5c6859350bc38b3b48059f148326196687f1e38c4884c01df19e25f13b0b",
+      "default_prim": "/motor_rotor",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.048124705,
+        0.048124705,
+        0.024614761
+      ],
+      "keypoint_half_extents_m": [
+        0.0472,
+        0.0472,
+        0.024615
+      ],
+      "grasp_offset_m": 0.02,
+      "base_offset_m": 0.011635239,
+      "yaw_symmetry_order": 3,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "power_plug",
+      "role": "manipulated_object",
+      "tree": "plug_socket_insertion_rl",
+      "usd_path": "power_plug.usda",
+      "sha256": "aed97d3fcfa33f5f0fa36621d5971f9d26d6ead0b6d978462ed28af02925b343",
+      "default_prim": "/power_plug",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "physical_half_extents_m": [
+        0.0285,
+        0.053,
+        0.031225
+      ],
+      "keypoint_half_extents_m": [
+        0.0285,
+        0.053,
+        0.031215
+      ],
+      "grasp_offset_m": 0.02,
+      "base_offset_m": 0.031225,
+      "yaw_symmetry_order": 1,
+      "insertion_axis_local": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "end_flip_symmetric": false,
+      "end_flip_axis_local": null
+    },
+    {
+      "name": "board571",
+      "role": "fixture",
+      "tree": "fmb_objects",
+      "usd_path": "USD/board571.usd",
+      "sha256": "e017f7ba3450dde21a82afd104c1bece4940e2532dc25ff7ab4d79f004701972",
+      "default_prim": "/board571",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.115,
+        0.115,
+        0.025
+      ],
+      "footprint_xy_m": [
+        0.23,
+        0.23
+      ],
+      "base_offset_m": 0.025
+    },
+    {
+      "name": "lw_test_tube_rack",
+      "role": "fixture",
+      "tree": "lw_test_tube_insertion_rl",
+      "usd_path": "lw_test_tube_rack.usda",
+      "sha256": "40e72fcf43acb2edfdd4268cdc1287c4ca211bf4fe07a3f9a8b3b226dc360350",
+      "default_prim": "/test_tube_rack",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.1,
+        0.085,
+        0.026
+      ],
+      "footprint_xy_m": [
+        0.2,
+        0.17
+      ],
+      "base_offset_m": 0.026
+    },
+    {
+      "name": "bookshelf_design12",
+      "role": "fixture",
+      "tree": "bookshelf_design12_s09_shoe_placement_rl",
+      "usd_path": "bookshelf_design12.usda",
+      "sha256": "d4fb9edb776adc2cba13f015e99158bcdf4e96423fa4c4284d66708ce9c15301",
+      "default_prim": "/bookshelf",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "physical_half_extents_m": [
+        0.12,
+        0.16,
+        0.1984
+      ],
+      "footprint_xy_m": [
+        0.24,
+        0.32
+      ],
+      "base_offset_m": 0.0
+    },
+    {
+      "name": "micro_motor_stator",
+      "role": "fixture",
+      "tree": "micro_motor_rotor_stator_insertion_rl",
+      "usd_path": "micro_motor_stator.usda",
+      "sha256": "988cac3461f0a0c3d8788b0f39fe8ec921d2a03dbfe6de4f894f009c3f850383",
+      "default_prim": "/motor_stator",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "physical_half_extents_m": [
+        0.082165711,
+        0.073,
+        0.185567811
+      ],
+      "footprint_xy_m": [
+        0.1766,
+        0.146
+      ],
+      "base_offset_m": 0.0
+    },
+    {
+      "name": "power_socket",
+      "role": "fixture",
+      "tree": "plug_socket_insertion_rl",
+      "usd_path": "power_socket.usda",
+      "sha256": "9977cebdde0ec877f8818eff82042616b1318ca065598ecd0b859cf497f9cdb9",
+      "default_prim": "/power_socket",
+      "canonical_quat_xyzw": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "physical_half_extents_m": [
+        0.07535,
+        0.05,
+        0.0175
+      ],
+      "footprint_xy_m": [
+        0.1507,
+        0.1
+      ],
+      "base_offset_m": 0.0175
+    }
+  ],
+  "insertions": [
+    {
+      "name": "peg93_board571",
+      "manipulated_object": "peg93",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.07268,
+        0.07098,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "star_peg_body18_board571",
+      "manipulated_object": "star_peg_body18",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.0737,
+        0.001852663,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "rectangle_peg_body24_board571",
+      "manipulated_object": "rectangle_peg_body24",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.066255862,
+        0.070310317,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "rectangle_peg_body45_board571",
+      "manipulated_object": "rectangle_peg_body45",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.066255862,
+        0.070310317,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "round_peg_body16_board571",
+      "manipulated_object": "round_peg_body16",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.0078,
+        0.0042,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "round_peg_body46_board571",
+      "manipulated_object": "round_peg_body46",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.0078,
+        0.0042,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "oval_peg_body27_board571",
+      "manipulated_object": "oval_peg_body27",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.004903323,
+        0.070406589,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "oval_peg_body42_board571",
+      "manipulated_object": "oval_peg_body42",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.004903323,
+        0.070406589,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "hexagon_peg_body17_board571",
+      "manipulated_object": "hexagon_peg_body17",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.073286868,
+        -0.068145545,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "hexagon_peg_body53_board571",
+      "manipulated_object": "hexagon_peg_body53",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.073286868,
+        -0.068145545,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "arch_peg_body25_board571",
+      "manipulated_object": "arch_peg_body25",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.067148324,
+        -0.073191072,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "arch_peg_body48_board571",
+      "manipulated_object": "arch_peg_body48",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.067148324,
+        -0.073191072,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "square_circle_peg_body73_board571",
+      "manipulated_object": "square_circle_peg_body73",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.07265127,
+        0.071378873,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "double_square_peg_body79_board571",
+      "manipulated_object": "double_square_peg_body79",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.064783964,
+        0.003171202,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "double_square_peg_body94_board571",
+      "manipulated_object": "double_square_peg_body94",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        0.064783964,
+        0.003171202,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "three_prong_peg_body80_board571",
+      "manipulated_object": "three_prong_peg_body80",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.006149638,
+        -0.070022256,
+        0.025
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "three_prong_peg_body88_board571",
+      "manipulated_object": "three_prong_peg_body88",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.006149638,
+        -0.070022256,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "star_peg_body40_board571",
+      "manipulated_object": "star_peg_body40",
+      "fixture": "board571",
+      "object_position_in_fixture_m": [
+        -0.0737,
+        0.001852663,
+        0.05
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "insertion_depth_m": 0.05,
+      "insertion_clearance_m": 0.0015
+    },
+    {
+      "name": "lw_test_tube_rack_well_r0_c0",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.056,
+        -0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r0_c1",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.024,
+        -0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r0_c2",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.008,
+        -0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r0_c3",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.04,
+        -0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r0_c4",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.072,
+        -0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r1_c0",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.072,
+        -0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r1_c1",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.04,
+        -0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r1_c2",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.008,
+        -0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r1_c3",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.024,
+        -0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r1_c4",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.056,
+        -0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r2_c0",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.056,
+        0,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r2_c1",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.024,
+        0,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r2_c2",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.008,
+        0,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r2_c3",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.04,
+        0,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r2_c4",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.072,
+        0,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r3_c0",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.072,
+        0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r3_c1",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.04,
+        0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r3_c2",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.008,
+        0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r3_c3",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.024,
+        0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r3_c4",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.056,
+        0.032,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r4_c0",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.056,
+        0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r4_c1",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        -0.024,
+        0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r4_c2",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.008,
+        0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r4_c3",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.04,
+        0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "lw_test_tube_rack_well_r4_c4",
+      "manipulated_object": "lw_test_tube",
+      "fixture": "lw_test_tube_rack",
+      "object_position_in_fixture_m": [
+        0.072,
+        0.064,
+        0.03225
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0425,
+      "insertion_clearance_m": 0.00039
+    },
+    {
+      "name": "s09_shoe_bookshelf_design12",
+      "manipulated_object": "s09_shoe",
+      "fixture": "bookshelf_design12",
+      "object_position_in_fixture_m": [
+        3.2e-05,
+        -3.95e-05,
+        0.198511
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0,
+      "insertion_clearance_m": 0.005
+    },
+    {
+      "name": "micro_motor_rotor_stator",
+      "manipulated_object": "micro_motor_rotor",
+      "fixture": "micro_motor_stator",
+      "object_position_in_fixture_m": [
+        0,
+        0,
+        0.0201352387098168
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.0115,
+      "insertion_clearance_m": 0.002
+    },
+    {
+      "name": "power_plug_socket",
+      "manipulated_object": "power_plug",
+      "fixture": "power_socket",
+      "object_position_in_fixture_m": [
+        -0.04785,
+        -0.019,
+        0.034295
+      ],
+      "object_quat_in_fixture_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "insertion_depth_m": 0.01443,
+      "insertion_clearance_m": 0.00096
+    }
+  ]
+}

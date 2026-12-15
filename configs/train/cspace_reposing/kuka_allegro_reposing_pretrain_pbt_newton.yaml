@@ -1,0 +1,45 @@
+# Newton twin of configs/train/cspace_reposing/kuka_allegro_reposing_pretrain_pbt.yaml: the same
+# eight-policy population on Newton MJWarp (physics: newton_mjwarp), its PhysX twin's job otherwise
+# unchanged; that recipe's header describes the population and its launch.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These
+# are the Newton preset's (default_shape_cfg ke 2500, kd 100, collision_decimation 0),
+# stated so tuning moves them here; no Newton Kuka-Allegro reposing run has qualified a value yet.
+#
+# Startup: the task spawns one object prototype per env. On stock Isaac Lab, Newton's clone
+# relabelling is quadratic in the env count and 4096 envs did not finish cloning within 10
+# minutes; with the world-indexed relabelling patched in they built in 402 s
+# (src/dextrah/program/DESIGN.md, "Per-env objects on Newton"). Train at 4096 envs on an
+# image that carries that patch.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity: Newton's 1 000 000, inert here. The scene has no mesh or heightfield shape, so
+# Newton allocates neither the triangle-pair buffer nor the global reducer this value sizes; adding a
+# mesh arms the overflow check, which then raises at this capacity.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/cspace_reposing/kuka_allegro_reposing_pretrain_pbt_newton.yaml
+
+assets:
+  kuka_allegro_usd: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: ppo
+task: Dextrah-KukaAllegro-Cspace-Reposing-Gravity-Anneal-Program
+config_path: src/dextrah/envs/kuka_allegro/cspace_reposing/agents/dex_rl_reposing_pbt_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept2-ka-reposing-primitives-pbt]
+experiment_name: kuka_allegro_reposing_pretrain_pbt_newton
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 2500.0
+  env.sim.physics.default_shape_cfg.kd: 100.0
+  env.sim.physics.collision_decimation: 0
+  env.sim.physics.collision_cfg.max_triangle_pairs: 1000000
+  pbt.num_policies: 8
+  # Off as in kuka_allegro_reposing_pretrain_pbt.yaml, whose comment says why.
+  evaluation.video.enabled: false
+  env.adr_custom_cfg_dict.fabric_params.arm_speed_scale: [1.0, 1.0]

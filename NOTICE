@@ -1,0 +1,27 @@
+Sharpa TacMap tactile sensor
+===========================
+
+src/dextrah/tacmap_sensor contains an NVIDIA adaptation of
+https://github.com/sharpa-robotics/sharpa-tacmap/tree/e4f8827407e15625368ef0b9cf5a72c44304e16b
+
+Copyright 2025 Sharpa Group
+
+The Apache License, Version 2.0, and the upstream NOTICE (including the Isaac Lab
+BSD-3-Clause attribution and terms) are retained in that directory. Those terms
+continue to apply to the included upstream portions.
+
+NVIDIA adapted the sensor and configuration for Isaac Lab's ray-caster pose
+tracking and dynamic-mesh raycasts, and adapted the quantization and blur helpers
+for batched tensor operation. The adapted files identify these modifications.
+
+Warp package patch
+==================
+
+patches/warp_tile_bvh_stack.patch contains NVIDIA Warp's tiled BVH fix
+with comment-only context changes for warp-lang 1.17.0. The patch records the
+upstream change, affected headers, and original/patched file hashes.
+https://github.com/NVIDIA/warp/pull/2182
+
+Copyright (c) 2022 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+The Apache-2.0 license from Warp v1.17.0 is retained in patches/LICENSE-Warp.

@@ -1,0 +1,54 @@
+# Newton twin of
+# configs/train/insertion/rizon_sharpa_insertion_posttrain_bookshelf_shoe.yaml: the
+# same DAgger BC -> PPO chain on Newton MJWarp (physics: newton_mjwarp, stated once for both
+# stages), its PhysX twin's chain otherwise unchanged; that recipe's header describes the chain and
+# its teacher.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These are its
+# reposing teacher's (rizon_sharpa_reposing_pretrain_pbt_newton.yaml), critical damping at 5 ms
+# (default_shape_cfg ke 40000, kd 400, collision_decimation 1; the preset's 2500, 100, 0), so the
+# student imitates the teacher under the contact the teacher trained on; no Newton bookshelf shoe
+# placement run has trained at these values yet.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity: Newton's 1 000 000, inert here. The scene has no mesh or heightfield shape, so
+# Newton allocates neither the triangle-pair buffer nor the global reducer this value sizes; adding a
+# mesh arms the overflow check, which then raises at this capacity.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_posttrain_bookshelf_shoe_newton.yaml -- --teacher_ckpt=<ref>
+
+assets:
+  bookshelf_design12_s09_shoe_placement_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+task: Dextrah-RizonSharpa-Cspace-BookshelfShoe-Program
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept, rs, bookshelf-shoe, bookshelf-design12, s09-shoe, top-placement, posttrain, p7, bc40k, freeze-actor-20, bc-adr20, ppo-adr20, bc-goal-path, ppo-final-goal, ogs15, tol-030-005, grasp-offset-00529, envs4096]
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 40000.0
+  env.sim.physics.default_shape_cfg.kd: 400.0
+  env.sim.physics.collision_decimation: 1
+  env.sim.physics.collision_cfg.max_triangle_pairs: 1000000
+stages:
+  bc:
+    algorithm: dagger
+    distill_modality: state
+    task: Dextrah-RizonSharpa-Cspace-BookshelfShoe-BC-Program
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_dagger_bc_cfg.yaml
+    teacher_ckpt: ???
+    experiment_name: rizon_sharpa_insertion_posttrain_bookshelf_shoe_bc_newton
+    hydra_args:
+      env.starting_adr_increments: 20
+  ppo:
+    handoff: init_policy_ckpt
+    algorithm: ppo
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_ppo_cfg.yaml
+    experiment_name: rizon_sharpa_insertion_posttrain_bookshelf_shoe_ppo_newton
+    hydra_args:
+      env.starting_adr_increments: 20

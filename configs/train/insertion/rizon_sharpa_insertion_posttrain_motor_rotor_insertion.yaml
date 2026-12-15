@@ -1,0 +1,44 @@
+# DAgger BC on Dextrah-RizonSharpa-Cspace-MotorRotorInsertion-BC-Program (the task with the reposing teacher's
+# channels as the teacher role), then PPO on Dextrah-RizonSharpa-Cspace-MotorRotorInsertion-Program from the BC checkpoint
+# (the launcher fills --init_policy_ckpt; docs/manual/reference-recipes.md "Stage chains").
+#
+# Teacher: every launch states it, -- --teacher_ckpt=<ref>; it reaches both stages, and
+# only the BC stage consumes it.
+# The task's observation channels are the RS FMB task's, so the chain
+# reuses the FMB dex_rl cfgs unchanged. ADR starts at 20 and
+# advances during PPO (advancement is the env default).
+#
+# --smoke reads minibatch sizes and critic-only warm-up from the agent yaml, then
+# shrinks the batches and zeroes the warm-up. Recipes only override changed values.
+# The task curriculum declares full spawn ranges from ADR level 0.
+
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_posttrain_motor_rotor_insertion.yaml -- --teacher_ckpt=<ref>
+
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  micro_motor_rotor_stator_insertion_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+task: Dextrah-RizonSharpa-Cspace-MotorRotorInsertion-Program
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept, rs, motor-rotor, rotor-stator, posttrain, p7, bc40k, freeze-actor-20, bc-adr20, ppo-adr20, bc-goal-path, ppo-final-goal, ogs15, tol-030-005, grasp-offset-002, envs4096]
+stages:
+  bc:
+    algorithm: dagger
+    distill_modality: state
+    task: Dextrah-RizonSharpa-Cspace-MotorRotorInsertion-BC-Program
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_dagger_bc_cfg.yaml
+    teacher_ckpt: ???
+    experiment_name: rizon_sharpa_insertion_posttrain_motor_rotor_insertion_bc
+    hydra_args:
+      env.starting_adr_increments: 20
+  ppo:
+    handoff: init_policy_ckpt
+    algorithm: ppo
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_ppo_cfg.yaml
+    experiment_name: rizon_sharpa_insertion_posttrain_motor_rotor_insertion_ppo
+    hydra_args:
+      env.starting_adr_increments: 20

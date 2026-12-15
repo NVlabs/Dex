@@ -1,0 +1,134 @@
+# KA lift state DAgger student on KA_LIFT_STATE_STUDENT. The obs group reads
+# KA_LIFT_TEACHER's channel names, so DAgger surgery seeds each from the teacher's
+# normalizer; the critic group reads the student critic's.
+algorithm: dagger
+rollout_horizon: 24
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+clip_actions: 1.0
+obs_dim: ???
+action_dim: ???
+policy:
+  obs_specs:
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    object_state_noisy: ???
+    object_goal: ???
+    hand2object: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    concat_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs:
+      - joint_pos_noisy
+      - arm_0_fk_pos_noisy
+      - object_state_noisy
+      - object_goal
+      - hand2object
+      - last_actions
+      - fabric_q
+      - nominal_delta_noisy
+      outputs: [obs_concat]
+    lstm_encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${obs_dim}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    concat_emb_state:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [emb, obs_concat]
+      outputs: [emb_with_state]
+    action_head:
+      _include: dexrl:blocks/action_heads/gaussian.yaml
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs: {loc: loc, scale: scale, action: action, log_prob: log_prob, entropy: entropy}
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+    aux_head:
+      _include: dexrl:blocks/heads/mlp.yaml
+      inputs: {emb: emb_with_state}
+      outputs: {prediction: pred_object_pos}
+      input_dim: ${eval:'${obs_dim} + 512'}
+      output_shape: "${chunk_shape:${policy.graph.action_head.action_chunk_size},3}"
+algo_cfg:
+  num_updates: 30000
+  amp: false
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.0001
+  # no lr_scheduler: constant LR
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.0
+  minibatch_size: 24576
+  num_epochs: 5
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: [object_goal]}
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+  max_grad_norm: 1.0
+  clip_value: true
+  bounds_loss_coef: 0.0
+  bound_loss_type: none
+  seq_length: 24
+  shuffle_data: true
+  perform_surgery: true
+  bc_weight: 1.0
+  bc_loss_type: smooth_l1
+  actor_coef: 0.0
+  aux_specs:
+  - prediction_key: pred_object_pos
+    target_key: aux_object_pos
+    loss_type: l2
+    loss_coef: 50.0
+    normalize: true
+obs_groups:
+  obs:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - measured_joint_torque
+  - object_state
+  - object_goal
+  - 5pt_hand2object
+  - last_actions
+  - fabric_q
+  - proprio_nominal_delta
+  teacher:
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - object_state_noisy
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy

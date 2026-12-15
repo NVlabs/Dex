@@ -1,0 +1,57 @@
+# Newton twin of configs/train/insertion/rizon_sharpa_insertion_posttrain_fmb.yaml: the same
+# DAgger BC -> PPO chain on Newton MJWarp (physics: newton_mjwarp, stated once for both
+# stages), its PhysX twin's chain otherwise unchanged; that recipe's header describes the
+# chain and its teacher.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These
+# are its reposing teacher's (rizon_sharpa_reposing_pretrain_pbt_newton.yaml:
+# default_shape_cfg ke 40000, kd 400, collision_decimation 1; the preset's 2500, 100, 0), so
+# the student imitates the teacher under the contact the teacher trained on. Newton FMB
+# weights trained at the preset's contact scored 98% there and 83% under these values, and
+# raising ke alone to 40000 cut one env's max penetration from 8.7 to 3.2 mm under a frozen
+# policy; no Newton insertion run has trained at these values yet.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity 9 000 000 (both stages): at 4096 envs the narrow phase peaked at ~3.59 M
+# triangle pairs and ~5.95 M global-reducer contacts, which Newton sizes from the same value; 1.5x the
+# larger, rounded up. Newton's 1 M default dropped contacts here. An overflow raises at the step it occurs.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_posttrain_fmb_newton.yaml -- --teacher_ckpt=<ref>
+
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+task: Dextrah-RizonSharpa-Cspace-FMB-Program
+num_envs: 4096
+seed: -1
+wandb_project: ???
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 40000.0
+  env.sim.physics.default_shape_cfg.kd: 400.0
+  env.sim.physics.collision_decimation: 1
+  env.sim.physics.collision_cfg.max_triangle_pairs: 9000000
+stages:
+  bc:
+    algorithm: dagger
+    distill_modality: state
+    task: Dextrah-RizonSharpa-Cspace-FMB-BC-Program
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_dagger_bc_cfg.yaml
+    teacher_ckpt: ???
+    experiment_name: rizon_sharpa_insertion_posttrain_fmb_bc_newton
+    hydra_args:
+      env.starting_adr_increments: 20
+      # Off in both stages as in rizon_sharpa_insertion_posttrain_fmb.yaml, which says why.
+      evaluation.video.enabled: false
+  ppo:
+    handoff: init_policy_ckpt
+    algorithm: ppo
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_ppo_cfg.yaml
+    experiment_name: rizon_sharpa_insertion_posttrain_fmb_ppo_newton
+    hydra_args:
+      env.starting_adr_increments: 50
+      evaluation.video.enabled: false

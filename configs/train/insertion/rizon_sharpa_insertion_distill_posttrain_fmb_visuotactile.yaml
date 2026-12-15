@@ -1,0 +1,26 @@
+# Rizon-Sharpa FMB DAgger student. Every launch supplies a post-training PPO teacher
+# with the task's declared teacher observation layout.
+# The spec fixes goal tolerance at 0.02 m at every ADR level. Spawn ranges and the
+# texture pool start at their maximum; camera dimensions and jitter live in the cfg.
+# The task selects the TacMap sensor alongside camera observations.
+
+assets:
+  distillation_backgrounds: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  fmb_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects
+  rizon_sharpa_tactile: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: dagger
+task: Dextrah-RizonSharpa-Cspace-FMB-Distill-Visuotactile-Program
+config_path: src/dextrah/envs/rizon_sharpa/insertion/fmb/agents/dex_rl_cspace_fmb_distill_visuotactile_cfg.yaml
+num_envs: 128
+seed: -1
+wandb_project: ???
+wandb_tags: [adept-distill, rizon-sharpa, posttrain-fmb, visuo-tactile, from-scratch]
+teacher_ckpt: ???
+experiment_name: rizon_sharpa_insertion_distill_posttrain_fmb_visuotactile
+hydra_args:
+  # With the evaluation viewport video on, rank 0's renderer lost the GPU (Vulkan device lost)
+  # at the update-3000 evaluation on every attempt; evaluation metrics run without it. Play a
+  # checkpoint for video.
+  evaluation.video.enabled: false

@@ -1,0 +1,46 @@
+# Newton twin of configs/train/cspace_reposing/rizon_sharpa_reposing_pretrain_pbt.yaml: the same
+# sixteen-policy population on Newton MJWarp (physics: newton_mjwarp), its PhysX twin's job
+# otherwise unchanged; that recipe's header describes the population and its launch.
+#
+# Newton contact values: a starting point, qualified by the Newton parity experiment.
+# default_shape_cfg ke 40000 and kd 400 (the preset's 2500 and 100) resolve to solref (0.005, 1),
+# and collision_decimation 1 (the preset's 0, once per 1/120 s tick) refreshes contact normals
+# before each 1/480 s solver substep. The population size, update count, seed base and video
+# switch are the PhysX twin's.
+#
+# Startup: the task spawns one object prototype per env, which on stock Isaac Lab clones
+# quadratically in the env count on Newton (src/dextrah/program/DESIGN.md, "Per-env objects
+# on Newton"); Rizon-Sharpa's 4096-env startup is not yet measured. Train at 4096 envs on an image
+# that carries the world-indexed relabelling patch.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity: Newton's 1 000 000, inert here. The scene has no mesh or heightfield shape, so
+# Newton allocates neither the triangle-pair buffer nor the global reducer this value sizes; adding a
+# mesh arms the overflow check, which then raises at this capacity.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/cspace_reposing/rizon_sharpa_reposing_pretrain_pbt_newton.yaml
+
+assets:
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-Cspace-Reposing-Gravity-Anneal-Program
+config_path: src/dextrah/envs/rizon_sharpa/cspace_reposing/agents/dex_rl_reposing_pbt_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept-rs-reposing-primitives-pbt]
+experiment_name: rizon_sharpa_reposing_pretrain_pbt_newton
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 40000.0
+  env.sim.physics.default_shape_cfg.kd: 400.0
+  env.sim.physics.collision_decimation: 1
+  env.sim.physics.collision_cfg.max_triangle_pairs: 1000000
+  pbt.num_policies: 16
+  # With the evaluation viewport video on, every 8-GPU x 4096-env policy was killed for memory
+  # at simulation start at a 900Gi request; without it the population trains. Play a
+  # checkpoint for video.
+  evaluation.video.enabled: false

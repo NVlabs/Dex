@@ -1,0 +1,13 @@
+# Hosting of this documentation: the repository its source links target (manual pages write
+# its URL; DOCS_REPOSITORY_URL moves them) and the companion websites it links to, each taken
+# from the environment variable named in `env`, which every build sets.
+
+[repository]
+url = "https://github.com/NVlabs/Dex"
+provider = "github"
+
+[sites.dex-rl]
+env = "DEX_RL_DOCS_URL"
+
+[sites.dex-scale]
+env = "DEX_SCALE_DOCS_URL"

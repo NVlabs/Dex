@@ -1,0 +1,33 @@
+Input #0, rawvideo, from 'pipe:0':
+  Duration: N/A, start: 0.000000, bitrate: 1105 kb/s
+  Stream #0:0: Video: rawvideo (RGB[24] / 0x18424752), rgb24, 48x32, 1105 kb/s, 30 tbr, 30 tbn
+Stream mapping:
+  Stream #0:0 -> #0:0 (rawvideo (native) -> h264 (libx264))
+[libx264 @ 0x400000c14c80] using cpu capabilities: ARMv8 NEON DotProd I8MM SVE SVE2
+[libx264 @ 0x400000c14c80] profile High, level 1.0, 4:2:0, 8-bit
+[libx264 @ 0x400000c14c80] 264 - core 165 - H.264/MPEG-4 AVC codec - Copyleft 2003-2025 - http://www.videolan.org/x264.html - options: cabac=1 ref=2 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=6 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=1 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=1 keyint=250 keyint_min=25 scenecut=40 intra_refresh=0 rc_lookahead=30 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to 'probe-info.mp4':
+  Metadata:
+    encoder         : Lavf63.1.102
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 48x32, q=2-31, 30 fps, 15360 tbn
+    Metadata:
+      encoder         : Lavc63.1.102 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[mp4 @ 0x400000c14560] Starting second pass: moving the moov atom to the beginning of the file
+[out#0/mp4 @ 0x400000c14490] video:1KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 85.928705%
+frame=    5 fps=0.0 q=29.0 Lsize=       2KiB time=00:00:00.10 bitrate= 158.6kbits/s speed=0.825x elapsed=0:00:00.12    
+[libx264 @ 0x400000c14c80] frame I:1     Avg QP:28.33  size:    74
+[libx264 @ 0x400000c14c80] frame P:1     Avg QP:33.00  size:   182
+[libx264 @ 0x400000c14c80] frame B:3     Avg QP:31.33  size:    45
+[libx264 @ 0x400000c14c80] consecutive B-frames: 20.0%  0.0%  0.0% 80.0%
+[libx264 @ 0x400000c14c80] mb I  I16..4: 33.3% 66.7%  0.0%
+[libx264 @ 0x400000c14c80] mb P  I16..4:  0.0% 50.0%  0.0%  P16..4: 50.0%  0.0%  0.0%  0.0%  0.0%    skip: 0.0%
+[libx264 @ 0x400000c14c80] mb B  I16..4: 11.1%  0.0%  0.0%  B16..8: 22.2% 16.7%  2.8%  direct: 5.6%  skip:44.4%  L0:20.0% L1:66.7% BI:13.3%
+[libx264 @ 0x400000c14c80] 8x8 transform intra:63.6% inter:80.0%
+[libx264 @ 0x400000c14c80] coded y,uvDC,uvAC intra: 63.6% 100.0% 63.6% inter: 10.5% 57.9% 15.8%
+[libx264 @ 0x400000c14c80] i16 v,h,dc,p:  0%  0%  0% 100%
+[libx264 @ 0x400000c14c80] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu:  7% 71%  7% 11%  0%  0%  0%  0%  4%
+[libx264 @ 0x400000c14c80] i8c dc,h,v,p:  9% 36% 18% 36%
+[libx264 @ 0x400000c14c80] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x400000c14c80] kb/s:18.77

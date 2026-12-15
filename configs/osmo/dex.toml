@@ -1,0 +1,18 @@
+# An example OSMO site (see src/dextrah/osmo/profile.py for the format). Copy it to configs/local/,
+# which git ignores (an edited tracked file makes submissions refuse), and set the pool
+# and the W&B entity in the copy to your cluster's and your own:
+#   mkdir -p configs/local && cp configs/osmo/dex.toml configs/local/osmo.toml
+#   python -m dextrah.training.launch --profile configs/local/osmo.toml ...
+
+pool = "my-pool"
+priority = "HIGH"
+wandb_entity = "my-team"
+
+[resources]
+cpu = 50
+memory = "200Gi"
+storage = "512Gi"
+
+[credentials.wandb]
+name = "wandb-auth"
+key = "wandb_pass"

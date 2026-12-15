@@ -1,0 +1,47 @@
+Entry points and the file map:
+
+Training chain:
+- scripts/rl/train.py — THE entry (dex-rl PPO / DAgger / SAPG): arg parsing, the teacher ADR pin, env build, deployment artifacts, the dex-rl training loop; scripts/rl/play.py plays a run.
+- src/dextrah/training/launch.py — recipe launcher (local + osmo submission, torchrun sizing); recipes in configs/train/<task>/*.yaml.
+- src/dextrah/training/dex_rl_artifacts.py — the per-save checkpoint sidecar, the rank-0 deployment-topology export and the --resume ADR restore; src/dextrah/training/wandb_utils.py — W&B run resolution (WandbApiHandler).
+
+The program framework:
+The environment stack: node kinds in `bases.py`
+(deployment boundary × engine kind, enforced both directions via `requires_env` at
+`make()`), a node library (the cold `src/dextrah/nodes/` modules and the hot `tasks/` ones, listed in
+the package docstrings, `__init__.py`), the explicit deployment plan (`deploy.py`), and
+the task programs, each composed from the shared `tasks/` parts (`curriculum.py`, `robot_rig.py`,
+`robot_sensing.py`, `action_fabric.py`, `success_chain.py`, `table_workspace.py`, `vision.py`,
+`gripper_lift_rewards.py`), described in its
+module docstring and registered by name (`registry.py`):
+`tasks/lift.py` (the KA and RS lift teachers and students), `tasks/droid_lift.py` (the Droid lift teacher and its
+stereo student), `tasks/insertion.py` (the FMB teachers and
+students, their BC bases and the RS post-training tasks) and `tasks/cspace_reposing.py` (the
+reposing teachers), the last two built from the task dirs'
+`spec.py` instances of `InsertionSpec` / `ReposingSpec` (`program/specs/`). What their students
+share (the stereo pair, `object_rot_6d`, the fingertip contact label, the TacMap chain and
+the student's plan) is in `tasks/student_parts.py`; `tasks/deploy_plan.py` generates
+the standard robot's plan, so a program imports no robot package and no other program
+(`tests/program/test_program_isolation.py` guards that). The robot facts a family reads (the
+active arm's hand, the base kind, the cameras, the table world) are the task's robot cell,
+`src/dextrah/robots/cell.py` (`active_hand`, `table_world`); `dextrah.robots.ROBOT_CELLS` indexes
+the cells by profile name for the action layout and deployment. `docs/program_env_quickstart.md`
+walks one task (the Rizon-Sharpa lift) through robot, task, agent, training and deployment.
+
+- src/dex_tensors/engine/ — the engine: _graph.py (Graph, slots, staging, buffer), _node.py (node base, stage wrapping), _program.py (Program, entries), _capture.py (CUDA-graph capture), _core.py (refs/externals/DeployBuild).
+- src/dextrah/tasks/lift.py — the KA and RS lift task (LiftTask/DistillLiftTask): shared-part composition, the lift's own scene (LiftScene: the shared RobotRig of tasks/robot_rig.py, then the object and table), task-space nodes and reward sum, the DP hooks; its stereo student takes its deployment plan from tasks/deploy_plan.py (standard_robot_plan, the policy/fabric/sim plan every standard-robot student declares, generated from the assembled task); the family imports no robot package — the cell and the role layouts arrive from the registered cfg; the shared parts it wires are tasks/curriculum.py → robot_sensing.py → action_fabric.py → success_chain.py (+ table_workspace.py, and vision.py for the students); the per-role Dict observation channels are pinned by program/obs_layout.py and envs/kuka_allegro/lift/obs_layouts.py (KA_LIFT_TEACHER / KA_LIFT_STUDENT). Start with lift.py — it's the "user program" — then follow the shared parts it calls.
+- src/dextrah/tasks/ — the HOT layer: lift, insertion, cspace_reposing and droid_lift builders over shared task parts; domain nodes live in tasks/nodes/ and observation builders in tasks/observations/. Cold code crosses into this layer only by name through registry.py.
+- src/dextrah/nodes/ (the COLD node library) and src/dextrah/program/ (the COLD framework): nodes/kinematics.py, fabric.py — COLD nodes (the rotation and pose helpers every node imports — xyzw quaternions, Euler ZYX, 4x4 transforms — have one copy in src/dextrah/geometry/transforms.py); program/object_library.py, mesh_colliders.py (a mesh object's Newton collider records and the committed convex parts loader), table_frame.py, and nodes/mesh_distance.py — cold scene and asset handling; registry.py (builder registry), snapshot.py (hot-code snapshot loader); scene/ — scene sources, one leaf per source family (articulation, primitive_object, mesh_object, catalog_fixture, camera, table, world, visual_randomization, adr_stepper, contact_sensor) and the object geometry, simulator access and clone planning they share (object_geometry, sim_io, cloning) (standalone bodies; the mounted-camera sensor and the contact helpers come from src/dextrah/sensors/, the fabric world, adapter and builder fabric.py uses from src/dextrah/fabric/); camera_rig.py — the task camera rig cfgs, which name the robot cell's cameras and carry the task's render choices (the cameras' facts are the frozen records in src/dextrah/sensors/camera_params.py; the calibration helpers are in src/dextrah/sensors/camera.py); goal.py — goal owners for the insertion task; keypoint.py — object-geometry observations (keypoints, pointclouds, the 6-D rotation, pose packing, the grasp frame); fixture.py — insertion scene sources (the kinematic fixture and the peg/board spawn offsets); reposing.py — nodes only the reposing family needs (the resampling goal owner, gravity curriculum, contact-gated reward terms and its action mapping); contact.py — contact sensing (the contact-sensor source, contact observations and penalties); gripper.py — the parallel gripper's nodes (the home-centered pose mapping, finger contacts, the grasp and gated goal rewards, the action-rate and contact penalties), wired by tasks/droid_lift.py and tasks/gripper_lift_rewards.py; tactile.py — Sharpa TacMap tactile sensing (the sensor source, per-finger anchors and the byte-map preprocessing), wired by the RS FMB visuotactile student (tasks/student_parts.py TactileStudent); delay.py — the training-side observation delay: a frame ring per camera timing group (camera_rig.camera_delay_cfgs, built by tasks/vision.py) or TacMap block (TactileStudent) whose stated ranges are nonzero, stepped at the family's pre_physics_step, and a stateless select that serves the live source where the drawn age is zero; deploy.py — Process/Sourced/Frozen plan declarations, validation, export.
+- src/dextrah/envs/dex_program_env.py — the thin DirectRLEnv driver that calls cfg.build_program(env); envs/<robot>/<family>/program_env_cfg.py — task cfgs, beside spec.py (the task's spec instances; the spec types are the cold program/specs/) and obs_layouts.py; gym_setup.py — Kit-free registrations, each declaring its TASKS (envs/registration.py), listed in envs/__init__.py PROGRAM_TASK_MODULES.
+
+Deployment:
+- deployment/checkpoint_metadata.py — sidecar + plan digest; deployment/artifacts.py — wandb artifact resolution.
+
+Single-process deployment inventory (`src/dextrah/deployment/`):
+
+- launch.py resolves the trained run and starts the program robot host and sim worker.
+- program/ contains the robot host, the sim worker and plan-driven feeds.
+- policy_driver.py provides capture-ready external policy inference.
+- sim_shm.py defines the robot and camera SHM layouts: ShmClient and SimRobotSharedMemory for the sim plant, CameraShmClient and SimCameraSharedMemory for sim camera regions.
+- cameras.py validates the plan's recorded cameras against the cell and binds YAML camera keys.
+- camera_feeds.py implements the two-part camera wire, ZMQ/SHM feeds and PairedCameraFeed.

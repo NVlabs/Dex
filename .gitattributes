@@ -1,0 +1,17 @@
+# Binary 3D assets — tracked by Git LFS
+*.usd filter=lfs diff=lfs merge=lfs -text
+*.usdc filter=lfs diff=lfs merge=lfs -text
+*.obj filter=lfs diff=lfs merge=lfs -text
+*.stl filter=lfs diff=lfs merge=lfs -text
+*.dae filter=lfs diff=lfs merge=lfs -text
+*.blend filter=lfs diff=lfs merge=lfs -text
+
+# Large archives
+*.tar.gz filter=lfs diff=lfs merge=lfs -text
+
+# Documentation recordings
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+
+# Preserve upstream license/NOTICE bytes and captured FFmpeg capability output.
+licenses/assets/** -text -whitespace
+docs/video_encoding/**/*.txt -whitespace

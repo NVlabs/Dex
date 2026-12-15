@@ -1,0 +1,384 @@
+{
+  "schema_version": 2,
+  "scope": "Terms and provenance of separately fetched asset revisions; no asset payloads are included",
+  "exports": [
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 5353,
+          "sha256": "18ca70cdb3bfcc8dc357d8a557aee7b5971dd8b94cb73249b9e9979ccfc1835d",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds/ATTRIBUTION.md",
+          "retained_copy": "distillation_backgrounds/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_backgrounds/LICENSE",
+          "retained_copy": "distillation_backgrounds/LICENSE"
+        }
+      ],
+      "scope_and_conditions": "Prior NVIDIA distribution labeled CC BY 4.0; original per-image creator grants remain unverified, including VOC/SUN-style images."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 2267,
+          "sha256": "1f74704ee684471385fb3005641882a3382b119475ed57e9c728dd1e20179930",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets/ATTRIBUTION.md",
+          "retained_copy": "cube_assets/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 4337,
+          "sha256": "6ebb990881a2b7a1c23e7b55bec8c5aa2a98d3ba97955b61a3d1af888a237552",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets/LICENSE",
+          "retained_copy": "cube_assets/LICENSE"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 23561,
+          "sha256": "5104993bea9a4f69780ebab3064b93dfc8eb5bafad566de8e86a317c86687e69",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures/ATTRIBUTION.md",
+          "retained_copy": "distillation_textures/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 7048,
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures/LICENSE",
+          "retained_copy": "distillation_textures/LICENSE"
+        },
+        {
+          "path": "LICENSE.CC-BY-4.0",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures/LICENSE.CC-BY-4.0",
+          "retained_copy": "distillation_textures/LICENSE.CC-BY-4.0"
+        }
+      ],
+      "scope_and_conditions": "489 texture files; background images are excluded. CC0 applies to eight Poly Haven MD5/size matches and 70 ambientCG textures identified by the release owner with dated source-page/variant checks; local PNG-to-upstream-JPEG conversion was not verified. The 46 mirrored table textures, 349 object textures and remaining 16 HDRIs carry NVIDIA's prior CC BY 4.0 distribution label; original per-file grants remain unverified."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 4740,
+          "sha256": "9c3e1f9e0547cba800345bb9040ff110454c97b8a7c14059cc738324fd3482e8",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects/ATTRIBUTION.md",
+          "retained_copy": "scene_objects/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 4337,
+          "sha256": "6ebb990881a2b7a1c23e7b55bec8c5aa2a98d3ba97955b61a3d1af888a237552",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects/LICENSE",
+          "retained_copy": "scene_objects/LICENSE"
+        },
+        {
+          "path": "LICENSE.CC-BY-4.0",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects/LICENSE.CC-BY-4.0",
+          "retained_copy": "scene_objects/LICENSE.CC-BY-4.0"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 6542,
+          "sha256": "9803de3b0ecf8e0e06d6d395f4440b3c84c9c47bc75b0ab9de88f480a5245ed7",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects/ATTRIBUTION.md",
+          "retained_copy": "fmb_objects/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/fmb_objects/LICENSE",
+          "retained_copy": "fmb_objects/LICENSE"
+        }
+      ],
+      "scope_and_conditions": "CC BY 4.0 public Functional Manipulation Benchmark CAD derivation; preserve the per-file conversion/import/collider records, separately from internal pairs."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 6351,
+          "sha256": "6e7d1a3c01992b68ba85dfd0c76a86e13a5968c64f7c3a7279b65e90234e6415",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd/ATTRIBUTION.md",
+          "retained_copy": "kuka_allegro_usd/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 4337,
+          "sha256": "6ebb990881a2b7a1c23e7b55bec8c5aa2a98d3ba97955b61a3d1af888a237552",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd/LICENSE",
+          "retained_copy": "kuka_allegro_usd/LICENSE"
+        },
+        {
+          "path": "LICENSE.BSD-2-Clause",
+          "size": 3947,
+          "sha256": "6ef022e81fefa1895e8dd0db37f1132e5b2755a495700f7a4c0b14ed54468dd6",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd/LICENSE.BSD-2-Clause",
+          "retained_copy": "kuka_allegro_usd/LICENSE.BSD-2-Clause"
+        },
+        {
+          "path": "LICENSE.CC-BY-4.0",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/kuka_allegro_usd/LICENSE.CC-BY-4.0",
+          "retained_copy": "kuka_allegro_usd/LICENSE.CC-BY-4.0"
+        }
+      ],
+      "scope_and_conditions": "Separate NVIDIA composition/fingertip changes from copied geometry: KUKA and Allegro BSD-2-Clause attribution, NVIDIA-authored parts and CC BY 4.0 composition. Allegro attribution is indirect through the cuRobo copies."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 61069,
+          "sha256": "89e3c8b54c5d43b035574e2d181bbdb1893bb273973ca5eeabe9ac22ba833e24",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/ATTRIBUTION.md",
+          "retained_copy": "visdex_objects/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 4337,
+          "sha256": "6ebb990881a2b7a1c23e7b55bec8c5aa2a98d3ba97955b61a3d1af888a237552",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE",
+          "retained_copy": "visdex_objects/LICENSE"
+        },
+        {
+          "path": "LICENSE.CC-BY-3.0",
+          "size": 19467,
+          "sha256": "e6bc9e9c474700b708f568bac9e5a8a9bcb2b1dad53442f5ba449fcb848b8e76",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-3.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-3.0"
+        },
+        {
+          "path": "LICENSE.CC-BY-4.0",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-4.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-4.0"
+        },
+        {
+          "path": "LICENSE.CC-BY-NC-ND-3.0",
+          "size": 18650,
+          "sha256": "d74e67958cad1ae4cb585402ef66ae41958ba546e6c5e80a93920013cb81bc2a",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-NC-ND-3.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-NC-ND-3.0"
+        },
+        {
+          "path": "LICENSE.CC-BY-NC-SA-3.0",
+          "size": 22306,
+          "sha256": "8812f83442fd0eca14eb0208988e190fdcbfebec58fa5459d3218edfdfdc5a32",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-NC-SA-3.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-NC-SA-3.0"
+        },
+        {
+          "path": "LICENSE.CC-BY-ND-3.0",
+          "size": 17650,
+          "sha256": "b9d9816260e23b4bdb71e0edc453497273f4cfc1fdf61207ee6cc1c7075a2479",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-ND-3.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-ND-3.0"
+        },
+        {
+          "path": "LICENSE.CC-BY-SA-3.0",
+          "size": 22240,
+          "sha256": "3f941b3b89cf7b8370ceb83cc76d2120d471b58735d8ca60238a751a48d7f72f",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC-BY-SA-3.0",
+          "retained_copy": "visdex_objects/LICENSE.CC-BY-SA-3.0"
+        },
+        {
+          "path": "LICENSE.CC0-1.0",
+          "size": 7048,
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.CC0-1.0",
+          "retained_copy": "visdex_objects/LICENSE.CC0-1.0"
+        },
+        {
+          "path": "LICENSE.GPL-2.0",
+          "size": 17984,
+          "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.GPL-2.0",
+          "retained_copy": "visdex_objects/LICENSE.GPL-2.0"
+        },
+        {
+          "path": "LICENSE.MIT-visual-dexterity",
+          "size": 1060,
+          "sha256": "d5b39c0af9eb8fa7dbea263cad5aea7a080cb0e2ec117335ea987692215ad783",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects/LICENSE.MIT-visual-dexterity",
+          "retained_copy": "visdex_objects/LICENSE.MIT-visual-dexterity"
+        }
+      ],
+      "scope_and_conditions": "Preserve per-object terms: 14 share-alike/noncommercial-share-alike originals; GPL-2.0-or-later suzanne; NoDerivs meshes 116867, 116873 and 415278; 28 meshes without an identified original creator grant."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 2494,
+          "sha256": "cb1c83b0a7351be0cacf52ef949a81acea618d6bc07b7a50936ebbdccb33571a",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile/ATTRIBUTION.md",
+          "retained_copy": "rizon_sharpa_tactile/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 9666,
+          "sha256": "ecb5a318c68e023cc889f11232c43c1e3a865cfd29a4359043229f47a1392c2b",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile/LICENSE",
+          "retained_copy": "rizon_sharpa_tactile/LICENSE"
+        },
+        {
+          "path": "NOTICE",
+          "size": 1773,
+          "sha256": "67a0002e02e6b5d8644af86bc686eb15ebf33d0e9b792daae4f8577f7ed54ac4",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile/NOTICE",
+          "retained_copy": "rizon_sharpa_tactile/NOTICE"
+        }
+      ],
+      "scope_and_conditions": "Sharpa tactile point/normal NPY maps from sharpa-tacmap e4f8827407e15625368ef0b9cf5a72c44304e16b; Apache-2.0 and retained NOTICE."
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 2597,
+          "sha256": "811aaa5e910455f8328e4b4ac8b23ccba292141b32c20ed205c47147095baf61",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl/ATTRIBUTION.md",
+          "retained_copy": "bookshelf_design12_s09_shoe_placement_rl/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/bookshelf_design12_s09_shoe_placement_rl/LICENSE",
+          "retained_copy": "bookshelf_design12_s09_shoe_placement_rl/LICENSE"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/lw_test_tube_insertion_rl",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/lw_test_tube_insertion_rl/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 2583,
+          "sha256": "dd5615376949c36ab7514dcfbd13b7a329c950728fe56488f2d00ce36d00571c",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/lw_test_tube_insertion_rl/ATTRIBUTION.md",
+          "retained_copy": "lw_test_tube_insertion_rl/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/lw_test_tube_insertion_rl/LICENSE",
+          "retained_copy": "lw_test_tube_insertion_rl/LICENSE"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 2302,
+          "sha256": "dd61ac29f042ee56f8f17f64081bcc9bdc8ca233d1e3f3a34c077502949ef906",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl/ATTRIBUTION.md",
+          "retained_copy": "micro_motor_rotor_stator_insertion_rl/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/micro_motor_rotor_stator_insertion_rl/LICENSE",
+          "retained_copy": "micro_motor_rotor_stator_insertion_rl/LICENSE"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 3898,
+          "sha256": "7bc117d542568cf299b94f8940cc9a27d10e0976972b0c9de31ff709c9b5f2e4",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl/ATTRIBUTION.md",
+          "retained_copy": "plug_socket_insertion_rl/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl/LICENSE",
+          "retained_copy": "plug_socket_insertion_rl/LICENSE"
+        }
+      ]
+    },
+    {
+      "root": "hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/derived/rest_poses",
+      "asset_payload_distribution": "Fetched separately; not bundled in this software package",
+      "provenance_record": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/derived/rest_poses/ATTRIBUTION.md",
+      "retained_notices": [
+        {
+          "path": "ATTRIBUTION.md",
+          "size": 1924,
+          "sha256": "cc997154a6514582f597cead483bdcf209ab3f7812aa4729b675733b83d546a5",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/derived/rest_poses/ATTRIBUTION.md",
+          "retained_copy": "rest_poses/ATTRIBUTION.md"
+        },
+        {
+          "path": "LICENSE",
+          "size": 18657,
+          "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+          "source": "https://huggingface.co/datasets/nvidia/dex-assets/blob/fd90da618d15ea2616a479e769b6102d497f3ced/derived/rest_poses/LICENSE",
+          "retained_copy": "rest_poses/LICENSE"
+        }
+      ],
+      "scope_and_conditions": "NVIDIA-generated settled-pose banks under CC BY 4.0. They hold orientations, heights, indices and scales of objects from the visdex_objects, fmb_objects and lw_test_tube_insertion_rl trees and no geometry from them; those trees' records state their own terms."
+    }
+  ]
+}

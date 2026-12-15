@@ -1,0 +1,32 @@
+# Program-run deploy, Rizon-Sharpa sim plant — machine facts only.
+# The launcher spawns the program sim worker and the program robot process
+# (DEPLOYMENT.md, "Program launch"). Everything else derives from the run's
+# artifacts. The sim plant's mode is the launcher's --lockstep, not a yaml key.
+#
+# Ports are the KA robot's + 100 (Viser 8080/5590/5593) so both robots can be
+# deployed on one machine without their processes fighting over sockets.
+#
+# The robot process boots the policy, which drives from the first tick.
+wandb:
+  entity: ???               # your W&B entity; resolution refuses '???'
+  project: dextrah-unified
+  run: ???                  # an RS program student; resolution refuses '???'
+plant: sim
+device: cuda:0
+robot_shm: program_rs_sim   # the worker creates it, and program_rs_sim_<port> per plan camera
+bind_address: 127.0.0.1     # every socket binds it: the sim run's peers share this machine
+cameras: {}                 # sim camera SHM
+cell: rizon4s_sharpa        # held against the run's plan
+# Uncomment for a plan that streams TacMap; it is required then and refused otherwise.
+# tactile:
+#   port: 5682
+# Uncomment to launch the browser observer (a plan whose cameras are the stereo pair); it
+# needs the viser extra: uv pip install -e '.[viser]'.
+# Its ports have no authentication: the robot's two streams bind bind_address, and host
+# places the browser server (127.0.0.1 keeps it local).
+# viser:
+#   host: 0.0.0.0
+#   port: 8180
+#   policy_port: 5690
+#   collision_port: 5693
+#   publish_hz: 10.0

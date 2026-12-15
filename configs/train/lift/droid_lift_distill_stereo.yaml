@@ -1,0 +1,34 @@
+# Droid FR3 stereo vision distillation on the program path via dex_rl (DAgger): the stereo
+# RGB + proprioception student imitates a Droid lift PPO teacher trained from
+# droid_lift_teacher.yaml. --teacher_ckpt accepts a wandb: URI or a local path; every run states
+# it.
+#
+# The dome light HDRs and the table and object textures come from the distillation_textures
+# tree (assets: below). The student's background replacement is off in its agent yaml, so it
+# reads no background images and the run mounts nothing.
+#
+# Local sanity run:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#     --recipe_yaml configs/train/lift/droid_lift_distill_stereo.yaml \
+#     -- --teacher_ckpt=<path>
+assets:
+  cube_assets: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: dagger
+task: Dextrah-Droid-Lift-Distill
+config_path: src/dextrah/envs/droid/lift/agents/dex_rl_dagger_cfg.yaml
+# The existing Droid students distilled with 256 envs per GPU.
+num_envs: 256
+seed: -1
+wandb_project: ???
+experiment_name: droid_lift_program_distill_stereo
+teacher_ckpt: ???
+hydra_args:
+  # one-step rollouts: the student imitates the teacher's action per step
+  rollout_horizon: 1
+  algo_cfg.seq_length: 1
+  algo_cfg.num_epochs: 1
+  # the full one-step batch (256 envs x horizon 1). The agent yaml carries the teacher-shaped
+  # 4096-env minibatch.
+  algo_cfg.minibatch_size: 256

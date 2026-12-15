@@ -1,0 +1,20 @@
+# Droid FR3 lift PPO teacher on the program path via dex_rl: the Droid lift (7-D pose actions,
+# the cubes) on its ordered Dict channels. The agent yaml carries every training value,
+# and the env defaults are the task's.
+#
+# Local sanity run (the agent yaml pins the 4096-env minibatch; --smoke reads a program
+# recipe's minibatch keys off its agent yaml and shrinks them itself):
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#     --recipe_yaml configs/train/lift/droid_lift_teacher.yaml
+assets:
+  cube_assets: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/cube_assets
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+algorithm: ppo
+task: Dextrah-Droid-Lift
+config_path: src/dextrah/envs/droid/lift/agents/dex_rl_ppo_cfg.yaml
+num_envs: 4096
+seed: -1
+wandb_project: ???
+experiment_name: droid_lift_program_teacher
+hydra_args: {}

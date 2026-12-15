@@ -1,0 +1,52 @@
+# Newton twin of
+# configs/train/insertion/rizon_sharpa_insertion_posttrain_plug_socket.yaml: the same
+# DAgger BC -> PPO chain on Newton MJWarp (physics: newton_mjwarp, stated once for both stages), its
+# PhysX twin's chain otherwise unchanged; that recipe's header describes the chain and its teacher.
+#
+# Newton contact values: starting point, qualified by the Newton parity experiment. These are its
+# reposing teacher's (rizon_sharpa_reposing_pretrain_pbt_newton.yaml), critical damping at 5 ms
+# (default_shape_cfg ke 40000, kd 400, collision_decimation 1; the preset's 2500, 100, 0), so the
+# student imitates the teacher under the contact the teacher trained on; no Newton plug-socket
+# insertion run has trained at these values yet.
+#
+# Runtime requirement: docs/manual/reference-physics.md#newton-reposing-prerequisite (Newton #4526).
+#
+# Mesh-contact capacity 340 000 (both stages): at 4096 envs the narrow phase peaked at ~0.11 M
+# triangle pairs and ~0.23 M global-reducer contacts, which Newton sizes from the same value; 1.5x the
+# larger, rounded up. An overflow raises at the step it occurs.
+#
+# Smoke:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 \
+#       --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_posttrain_plug_socket_newton.yaml -- --teacher_ckpt=<ref>
+
+assets:
+  plug_socket_insertion_rl: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/datasets/plug_socket_insertion_rl
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+task: Dextrah-RizonSharpa-Cspace-PlugSocket-Program
+num_envs: 4096
+seed: -1
+wandb_project: ???
+wandb_tags: [adept, rs, plug-socket, unsplit-usd, posttrain, p7, bc40k, freeze-actor-20, bc-adr20, ppo-adr20, bc-goal-path, ppo-final-goal, ogs30, tol-030-005, grasp-offset-002, envs4096]
+hydra_args:
+  physics: newton_mjwarp
+  env.sim.physics.default_shape_cfg.ke: 40000.0
+  env.sim.physics.default_shape_cfg.kd: 400.0
+  env.sim.physics.collision_decimation: 1
+  env.sim.physics.collision_cfg.max_triangle_pairs: 340000
+stages:
+  bc:
+    algorithm: dagger
+    distill_modality: state
+    task: Dextrah-RizonSharpa-Cspace-PlugSocket-BC-Program
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_dagger_bc_cfg.yaml
+    teacher_ckpt: ???
+    experiment_name: rizon_sharpa_insertion_posttrain_plug_socket_bc_newton
+    hydra_args:
+      env.starting_adr_increments: 20
+  ppo:
+    handoff: init_policy_ckpt
+    algorithm: ppo
+    config_path: src/dextrah/envs/rizon_sharpa/insertion/agents/dex_rl_cspace_fmb_ppo_cfg.yaml
+    experiment_name: rizon_sharpa_insertion_posttrain_plug_socket_ppo_newton
+    hydra_args:
+      env.starting_adr_increments: 20
