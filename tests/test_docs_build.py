@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -13,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/docs"))
 
 from build_site import (
     MANUAL,
+    MEDIA,
     cli_help,
     launcher_parsers,
     repository_provider,
@@ -106,6 +109,36 @@ class DocumentationBuildTests(unittest.TestCase):
         self.assertIn(f"```html\n{cta}\n```", actual)
         self.assertIn(f"```{{code-block}} html\n{cta}\n```", actual)
 
+    def test_repository_root_link_names_the_build_repository_without_its_host(self) -> None:
+        content = (
+            '```{raw} html\n<a href="../../">Browse source</a> <a href="quickstart/">Start</a>\n'
+            '<a href="_static/media/clip.mp4">Clip</a> <a href="#gallery">Gallery</a>\n```\n'
+            "[code](../../)\n"
+        )
+        actual = rewrite_links(content, MANUAL / "index.md", "v1")
+        self.assertIn(f'<a href="{REPOSITORY_URL}">Browse source</a>', actual)
+        self.assertIn(f"[code]({REPOSITORY_URL})", actual)
+        for literal in ('href="quickstart/"', 'href="_static/media/clip.mp4"', 'href="#gallery"'):
+            self.assertIn(literal, actual)
+        with patch.dict(os.environ, {"DOCS_REPOSITORY_URL": "https://github.com/example/dex"}):
+            actual = rewrite_links(content, MANUAL / "index.md", "v1")
+        self.assertIn('<a href="https://github.com/example/dex">Browse source</a>', actual)
+        self.assertIn("[code](https://github.com/example/dex)", actual)
+
+    def test_raw_html_hrefs_on_a_nested_page_stay_page_relative(self) -> None:
+        content = (
+            '```{raw} html\n<a href="../_static/media/clip.mp4">Clip</a> <a href="../quickstart/">Start</a>\n'
+            '<a href="../../pyproject.toml">Project</a> <a href="../../">Browse source</a>\n```\n'
+        )
+        actual = rewrite_links(content, MANUAL / "tutorial-adept.md", "v1")
+        for literal in (
+            'href="../_static/media/clip.mp4"',
+            'href="../quickstart/"',
+            'href="../../pyproject.toml"',
+        ):
+            self.assertIn(literal, actual)
+        self.assertIn(f'<a href="{REPOSITORY_URL}">Browse source</a>', actual)
+
     def test_missing_source_link_fails_before_release(self) -> None:
         with self.assertRaisesRegex(ValueError, "Missing repository link"):
             rewrite_links("[missing](../../src/dextrah/removed.py)", MANUAL / "index.md", "test")
@@ -192,7 +225,22 @@ class DocumentationBuildTests(unittest.TestCase):
             )
 
     def test_media_is_hydrated_and_matches_provenance(self) -> None:
-        verify_media()
+        verify_media(MEDIA)
+
+    def test_altered_or_unrecorded_media_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            media = Path(directory)
+            (media / "clip.mp4").write_bytes(b"clip")
+            asset = {"file": "clip.mp4", "sha256": hashlib.sha256(b"clip").hexdigest(), "bytes": 4}
+            (media / "provenance.json").write_text(json.dumps({"assets": [asset]}))
+            verify_media(media)
+            (media / "other.mp4").write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "without a provenance record.*other.mp4"):
+                verify_media(media)
+            (media / "other.mp4").unlink()
+            (media / "clip.mp4").write_bytes(b"edit")
+            with self.assertRaisesRegex(ValueError, "differs from its recorded provenance"):
+                verify_media(media)
 
     def test_link_checker_accepts_relative_subpaths_and_rejects_broken_anchors(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

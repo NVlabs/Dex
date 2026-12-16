@@ -30,7 +30,7 @@ engine, `dex_tensors`, ships in this repository under `src/`.
 
 | Feature | What you can do | Try it |
 | --- | --- | --- |
-| **Deployment from a run** | Name a trained student in a machine YAML to rebuild its program and run it against the sim plant. | [Deploy without code](docs/manual/tutorial-deploy.md) |
+| **Deployment from a run** | Name a trained student in a machine YAML to rebuild its program and run it against the sim plant. | [Zero-code deployment](docs/manual/tutorial-deploy.md) |
 | **Programs in a pull graph** | Wire nodes by their inputs; one generic environment computes the task's requested outputs. | [Architecture](docs/manual/architecture.md) |
 | **Multiple robots** | Define a robot's profile, hand rigs, cameras and workspace once as a cell. | [Add a robot](docs/manual/tutorial-robot.md) |
 | **Sensors as nodes** | Use stereo, wrist or fisheye RGB, training-only depth, contact forces and Sharpa tactile images. | [Add a sensor](docs/manual/tutorial-sensor.md) |
@@ -324,7 +324,7 @@ loads it and starts the sim plant and robot process.
 Only students deploy; teachers, reposing policies and post-training chains do not. Local runs, the
 visuotactile and Droid students, cameras and the browser observer are covered in
 [DEPLOYMENT.md](src/dextrah/deployment/DEPLOYMENT.md) and
-[Deploy without code](docs/manual/tutorial-deploy.md).
+[Zero-code deployment](docs/manual/tutorial-deploy.md).
 
 ## Known issues
 

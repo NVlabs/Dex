@@ -5,13 +5,14 @@
   <div class="dex-hero-copy">
     <p class="dex-eyebrow">DEXTEROUS MANIPULATION, SIMULATION TO DEPLOYMENT</p>
     <h2 id="hero-heading">Trained to<br><em>deployed.</em></h2>
-    <p class="dex-hero-tagline">Compose a task from nodes, train it in Isaac Lab and deploy the trained run without writing deployment code.</p>
+    <p class="dex-hero-tagline">Compose a task from nodes and train it in Isaac Lab. Zero-code deployment runs the trained program from its recorded plan.</p>
     <p>A Dex task is a program of small nodes in one pull graph. The same nodes train privileged teachers and camera-based students, and deployment rebuilds them from the run's own record: no export step and no glue code between the policy and the robot process.</p>
     <div class="dex-actions">
       <a class="dex-button dex-button-primary" href="quickstart/">Start here <span aria-hidden="true">↗</span></a>
       <a class="dex-button dex-button-quiet" href="#see-the-policies-follow-the-workflow">See the policies <span aria-hidden="true">▶</span></a>
+      <a class="dex-button dex-button-quiet" href="../../">Code <span aria-hidden="true">↗</span></a>
     </div>
-    <p class="dex-hero-links"><a href="tutorial-deploy/">Deploy without code ↗</a></p>
+    <p class="dex-hero-links"><a href="tutorial-deploy/">Zero-code deployment ↗</a></p>
   </div>
   <figure class="dex-hero-media">
     <video controls playsinline preload="none" poster="_static/media/rizon-physx-v4.webp" aria-label="Rizon arm with a Sharpa hand lifting an object in PhysX simulation">
@@ -22,10 +23,11 @@
   </figure>
 </section>
 <div class="dex-package-strip" aria-label="Framework layers">
-  <span><b>Isaac Lab</b> Simulate the world</span><i aria-hidden="true">→</i>
-  <span><b>DexRL</b> Define the learning</span><i aria-hidden="true">→</i>
-  <span><b>Dex</b> Build, train and deploy the task</span><i aria-hidden="true">→</i>
-  <span><b>DexScale</b> Run it at scale</span>
+  <a href="https://isaac-sim.github.io/IsaacLab/"><b>Isaac Lab <span aria-hidden="true">↗</span></b> Simulate the world</a><i aria-hidden="true">→</i>
+  <a href="https://nvlabs.github.io/Fabrics/"><b>Fabrics <span aria-hidden="true">↗</span></b> Shape the motion</a><i aria-hidden="true">→</i>
+  <a href="https://nvlabs.github.io/DexRL/"><b>DexRL <span aria-hidden="true">↗</span></b> Define the learning</a><i aria-hidden="true">→</i>
+  <span aria-current="page"><b>Dex</b> Build, train and deploy the task</span><i aria-hidden="true">→</i>
+  <a href="https://nvlabs.github.io/DexScale/dex-scale/"><b>DexScale <span aria-hidden="true">↗</span></b> Run it at scale</a>
 </div>
 ```
 
@@ -112,13 +114,13 @@ One declaration, two builds: training and each deployed process.
 ```
 
 [Understand the architecture](architecture.md) ·
-[Deploy a student without code](tutorial-deploy.md) ·
+[Zero-code deployment](tutorial-deploy.md) ·
 [Look up a command](reference.md)
 
 ```{raw} html
 <aside class="dex-contribute" aria-label="Project resources">
   <div><span class="dex-eyebrow">BUILD WITH DEX</span><h2>Make the next task yours.</h2><p>Read the implementation, try a tutorial and bring back a reproducible issue or improvement.</p></div>
-  <div class="dex-actions"><a class="dex-button dex-button-primary" href="tutorials/">Open the tutorials ↗</a></div>
+  <div class="dex-actions"><a class="dex-button dex-button-primary" href="../../">Explore the repository ↗</a><a class="dex-button dex-button-quiet" href="tutorials/">Open the tutorials ↗</a><a class="dex-button dex-button-quiet" href="https://research.nvidia.com/labs/dex-robotics/">Meet the team and follow our research ↗</a></div>
 </aside>
 ```
 

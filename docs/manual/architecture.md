@@ -91,7 +91,7 @@ captures each control tick as a CUDA graph with `capture_tick`
 ([`_capture.py`](../../src/dex_tensors/engine/_capture.py)). Rewards and
 terminations never run there. The robot process exchanges robot state and
 commands with its plant through shared memory, and its camera and tactile feeds
-follow the plan. [Deploy without code](tutorial-deploy.md) shows
+follow the plan. [Zero-code deployment](tutorial-deploy.md) shows
 it end to end.
 
 ## Failing before the run

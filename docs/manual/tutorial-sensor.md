@@ -79,4 +79,4 @@ anchors, blur), which the launcher holds against the cell before anything starts
 A sensor with no robot-side stream stays training-only: the depth student
 declares `NO_DEPLOY`, and teachers read contact forces as privileged
 observations. [Add a task](tutorial-task.md) covers the rest of a task, and
-[Deploy without code](tutorial-deploy.md) shows a plan in use.
+[Zero-code deployment](tutorial-deploy.md) shows a plan in use.

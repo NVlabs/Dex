@@ -22,7 +22,7 @@ on the [home page](index.md).
 |------------|----------|----------------------|
 | Recipes and the launcher | [Run a shipped recipe](tutorial-recipe.md) | the rendered training command, a smoke run and a run directory |
 | Evaluation from the run record | [Evaluate a checkpoint](tutorial-evaluate.md) | a played policy with tracked success |
-| Zero-code deployment | [Deploy without code](tutorial-deploy.md) | a printed plan, then a student driving the sim plant |
+| Zero-code deployment | [Zero-code deployment](tutorial-deploy.md) | a printed plan, then a student driving the sim plant |
 | Teacher to student | [Teacher to student](tutorial-chain.md) | a stereo student trained from your lift teacher |
 | ADEPT training | [Pre-train, post-train, distill](tutorial-adept.md) | a perceptive FMB student distilled from a post-trained reposing policy |
 | Task assembly | [Add a task](tutorial-task.md) | a new task that smokes like a shipped one |

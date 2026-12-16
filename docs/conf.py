@@ -58,7 +58,7 @@ html_use_index = False
 html_context = {
     "default_mode": "light",
     "dex_sites": site_urls(),
-    "dex_description": "Dexterous manipulation from simulation to deployment. Compose tasks from a pull graph of nodes, train teachers and vision students with Isaac Lab, and deploy the trained run without writing deployment code.",
+    "dex_description": "Dexterous manipulation from simulation to deployment. Compose tasks from a pull graph of nodes and train teachers and vision students with Isaac Lab. Zero-code deployment runs the trained program from its recorded plan.",
     "dex_share_image": share_image,
     "dex_share_image_alt": "Dex: dexterous manipulation, trained to deployed. Rizon–Sharpa Lift recorded in PhysX and in Newton simulation, and the stereo student's left camera.",
 }

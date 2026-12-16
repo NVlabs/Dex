@@ -16,6 +16,40 @@ reproductions of the paper's runs**: the source revisions that produced those
 runs have not been established. **Dish-rack placement from the paper is not a
 maintained recipe here.** See [implementation and paper scope](#implementation-and-paper-scope).
 
+```{raw} html
+<div class="dex-gallery dex-gallery-pairs">
+  <figure>
+    <video controls playsinline preload="none" poster="https://adept-dexterity.github.io/assets/gallery/reposing__rizon_sphere_large-poster.jpg" aria-label="Rizon arm with a Sharpa hand reposing a sphere in simulation">
+      <source src="https://adept-dexterity.github.io/assets/gallery/reposing__rizon_sphere_large.mp4" type="video/mp4">
+      <a href="https://adept-dexterity.github.io/assets/gallery/reposing__rizon_sphere_large.mp4">Watch the reposing teacher</a>.
+    </video>
+    <figcaption><span class="dex-eyebrow">1 · PRE-TRAIN</span><strong>Reposing teacher</strong><span>Rizon–Sharpa reposing a sphere · simulation.</span><a href="#pre-train-a-reposing-population">Pre-train a reposing population ↓</a></figcaption>
+  </figure>
+  <figure>
+    <video controls playsinline preload="none" poster="https://adept-dexterity.github.io/assets/gallery/ptfmb__rizon_seed222-poster.jpg" aria-label="Rizon arm with a Sharpa hand inserting a peg in simulation">
+      <source src="https://adept-dexterity.github.io/assets/gallery/ptfmb__rizon_seed222.mp4" type="video/mp4">
+      <a href="https://adept-dexterity.github.io/assets/gallery/ptfmb__rizon_seed222.mp4">Watch the post-trained insertion teacher</a>.
+    </video>
+    <figcaption><span class="dex-eyebrow">2 · POST-TRAIN</span><strong>FMB insertion teacher</strong><span>Rizon–Sharpa after post-training · simulation.</span><a href="#post-train-an-fmb-insertion-teacher">Post-train an FMB insertion teacher ↓</a></figcaption>
+  </figure>
+  <figure>
+    <video controls playsinline preload="none" poster="https://adept-dexterity.github.io/assets/gallery/visfmb__rizon_seed222-poster.jpg" aria-label="Rizon arm with a Sharpa hand inserting a peg in a domain-randomized simulated scene">
+      <source src="https://adept-dexterity.github.io/assets/gallery/visfmb__rizon_seed222.mp4" type="video/mp4">
+      <a href="https://adept-dexterity.github.io/assets/gallery/visfmb__rizon_seed222.mp4">Watch the vision student</a>.
+    </video>
+    <figcaption><span class="dex-eyebrow">3 · DISTILL</span><strong>Vision student</strong><span>Rizon–Sharpa FMB insertion in a domain-randomized scene · simulation.</span><a href="#distill-a-perceptive-fmb-student">Distill a perceptive FMB student ↓</a></figcaption>
+  </figure>
+  <figure>
+    <video controls playsinline preload="none" poster="https://adept-dexterity.github.io/assets/results/adept-flexiv-fmb-poster.jpg" aria-label="Real Rizon arm with a Sharpa hand completing an FMB insertion, real time">
+      <source src="https://adept-dexterity.github.io/assets/results/adept-flexiv-fmb.mp4" type="video/mp4">
+      <a href="https://adept-dexterity.github.io/assets/results/adept-flexiv-fmb.mp4">Watch the real-robot result</a>.
+    </video>
+    <figcaption><span class="dex-eyebrow">ADEPT RESULT · REAL ROBOT</span><strong>Visuotactile student</strong><span>Rizon–Sharpa FMB insertion in 5 seconds, real time: a result of the ADEPT work.</span><a href="https://adept-dexterity.github.io/">ADEPT project ↗</a></figcaption>
+  </figure>
+</div>
+<p class="dex-media-note">Recordings from the ADEPT project website: three simulation rollouts, one per stage, and one real-robot result of the ADEPT work. The recipes on this page train in simulation and are not established reproductions of these runs.</p>
+```
+
 ## Before you begin
 
 Run from the repository root with the [installation](installation.md) complete.

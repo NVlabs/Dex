@@ -21,11 +21,12 @@ from urllib.parse import quote, urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 MANUAL = DOCS / "manual"
+MEDIA = DOCS / "assets/media"
 STAGING = ROOT / ".docs-build"
 SOURCE = STAGING / "source"
 SITE_CONFIG = DOCS / "site.toml"
 LINK = re.compile(r"(\]\()(<[^>]+>|[^\s)]+)(?=[\s)])")
-HREF = re.compile(r"href=(?P<quote>[\"'])(?P<url>https?://[^\"']+)(?P=quote)")
+HREF = re.compile(r"href=(?P<quote>[\"'])(?P<url>[^\"']+)(?P=quote)")
 # The launchers a manual command starts, and the generated reference page of each one's help.
 LAUNCHERS = {
     "dextrah.training.launch": "launch-help.txt",
@@ -134,26 +135,38 @@ def cli_help() -> dict[str, str]:
 
 
 def rewrite_links(markdown: str, source: Path, ref: str) -> str:
-    """Keep manual links local and bind implementation links to this repository."""
+    """Keep manual links local and bind implementation links to this repository.
+
+    A relative Markdown link that leaves the manual names a path in this repository: the
+    repository root becomes the repository's URL, so a page links the code without spelling the
+    host, and any other path its source file at ``ref``. The browser resolves an HTML ``href``
+    against the built page, so there only a link to the repository root is rewritten.
+    """
+
+    def resolve(value: str, html: bool) -> str | None:
+        relocated = relocate(value)
+        if relocated is not None:
+            return relocated
+        url = urlsplit(value)
+        if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
+            return None
+        path = (source.parent / url.path).resolve()
+        if path.is_relative_to(MANUAL) or (html and path != ROOT):
+            return None
+        if not path.is_relative_to(ROOT) or not path.exists():
+            raise ValueError(f"Missing repository link in {source.relative_to(ROOT)}: {value}")
+        if path == ROOT:
+            target = repository_url()
+        else:
+            target = source_url(path.relative_to(ROOT).as_posix(), ref)
+        return urlunsplit(("", "", target, url.query, url.fragment))
 
     def rewrite(match: re.Match[str]) -> str:
         value = match[2]
         wrapped = value.startswith("<")
-        value = value.removeprefix("<").removesuffix(">")
-        relocated = relocate(value)
-        if relocated is not None:
-            resolved = relocated
-        else:
-            url = urlsplit(value)
-            if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
-                return match[0]
-            path = (source.parent / url.path).resolve()
-            if path.is_relative_to(MANUAL):
-                return match[0]
-            if not path.is_relative_to(ROOT) or not path.exists():
-                raise ValueError(f"Missing repository link in {source.relative_to(ROOT)}: {value}")
-            target = source_url(path.relative_to(ROOT).as_posix(), ref)
-            resolved = urlunsplit(("", "", target, url.query, url.fragment))
+        resolved = resolve(value.removeprefix("<").removesuffix(">"), html=False)
+        if resolved is None:
+            return match[0]
         if wrapped:
             resolved = f"<{resolved}>"
         return match[1] + resolved
@@ -163,10 +176,10 @@ def rewrite_links(markdown: str, source: Path, ref: str) -> str:
 
     def rewrite_href(line: str) -> str:
         def replace(match: re.Match[str]) -> str:
-            relocated = relocate(match["url"])
-            if relocated is None:
+            resolved = resolve(match["url"], html=True)
+            if resolved is None:
                 return match[0]
-            return f"href={match['quote']}{relocated}{match['quote']}"
+            return f"href={match['quote']}{resolved}{match['quote']}"
 
         return HREF.sub(replace, line)
 
@@ -207,7 +220,7 @@ def write_staged(path: Path, content: bytes) -> None:
 
 def prepare_sources() -> None:
     """Stage only this repository's manual, figures and generated parser help."""
-    verify_media()
+    verify_media(MEDIA)
     staged = set()
     ref = source_ref()
     for path in MANUAL.rglob("*"):
@@ -228,17 +241,26 @@ def prepare_sources() -> None:
             path.unlink()
 
 
-def verify_media() -> None:
-    """Reject missing, unhydrated or altered copies of the recorded project media."""
-    directory = DOCS / "assets/media"
-    provenance = json.loads((directory / "provenance.json").read_text())
-    for asset in provenance["assets"]:
+def verify_media(directory: Path) -> None:
+    """Reject missing, unhydrated, altered or unrecorded copies of the recorded project media.
+
+    ``provenance.json`` lists every file copied into ``directory``; any other file there fails.
+    """
+    record = directory / "provenance.json"
+    recorded = {record}
+    for asset in json.loads(record.read_text())["assets"]:
         path = directory / asset["file"]
+        recorded.add(path)
         content = path.read_bytes()
         if content.startswith(b"version https://git-lfs.github.com/spec/v1"):
             raise ValueError(f"{path} is a Git LFS pointer; run git lfs pull")
         if len(content) != asset["bytes"] or hashlib.sha256(content).hexdigest() != asset["sha256"]:
             raise ValueError(f"Media differs from its recorded provenance: {path}")
+    unrecorded = sorted(path.name for path in directory.iterdir() if path not in recorded)
+    if unrecorded:
+        raise ValueError(
+            f"Media without a provenance record in {directory}: {', '.join(unrecorded)}"
+        )
 
 
 def main() -> None:

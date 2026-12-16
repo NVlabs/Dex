@@ -11,7 +11,7 @@ A Dex run is configured in three places, each with one job:
 A recipe may change an agent-YAML value but does not restate one, so each value
 has one home. Deployment adds a fourth file, the machine YAML in
 `configs/deploy/`, which holds machine facts only
-([Deploy without code](tutorial-deploy.md)).
+([Zero-code deployment](tutorial-deploy.md)).
 
 ## Overrides
 

@@ -1,4 +1,4 @@
-# Deploy without code
+# Zero-code deployment
 
 A trained Dex student deploys from its run. You write no export script, no
 observation code and no glue between the policy and the robot process: a

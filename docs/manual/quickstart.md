@@ -68,4 +68,4 @@ tracked success.
 A teacher reads privileged simulator state, so it declares no deployment plan.
 Its stereo student does: distill one ([Teacher to student](tutorial-chain.md)),
 then deploy it in the sim plant with a machine YAML and one command
-([Deploy without code](tutorial-deploy.md)).
+([Zero-code deployment](tutorial-deploy.md)).

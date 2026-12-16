@@ -61,7 +61,7 @@ privileged state no robot has. Declaring neither is refused
 ([`deploy.py`](../../src/dextrah/program/deploy.py)). The lift teacher declares
 `NO_DEPLOY`; its stereo student declares the standard robot plan
 ([`deploy_plan.py`](../../src/dextrah/tasks/deploy_plan.py)). With a plan, the
-student deploys as in [Deploy without code](tutorial-deploy.md), with no
+student deploys as in [Zero-code deployment](tutorial-deploy.md), with no
 further code.
 
 ## 5. Register it
