@@ -25,6 +25,7 @@ jobs:
       DOCS_SOURCE_REF: ${{ github.sha }}
       DEX_RL_DOCS_URL: ${{ vars.DEX_RL_DOCS_URL }}
       DEX_SCALE_DOCS_URL: ${{ vars.DEX_SCALE_DOCS_URL }}
+      FABRICS_DOCS_URL: ${{ vars.FABRICS_DOCS_URL }}
     steps:
       - name: Check out source and recorded media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

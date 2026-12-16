@@ -11,3 +11,6 @@ env = "DEX_RL_DOCS_URL"
 
 [sites.dex-scale]
 env = "DEX_SCALE_DOCS_URL"
+
+[sites.fabrics]
+env = "FABRICS_DOCS_URL"
