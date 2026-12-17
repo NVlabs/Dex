@@ -23,11 +23,11 @@
   </figure>
 </section>
 <div class="dex-package-strip" aria-label="Framework layers">
-  <a href="https://isaac-sim.github.io/IsaacLab/"><b>Isaac Lab <span aria-hidden="true">↗</span></b> Simulate the world</a><i aria-hidden="true">→</i>
-  <a href="https://nvlabs.github.io/Fabrics/"><b>Fabrics <span aria-hidden="true">↗</span></b> Shape the motion</a><i aria-hidden="true">→</i>
-  <a href="https://nvlabs.github.io/DexRL/"><b>DexRL <span aria-hidden="true">↗</span></b> Define the learning</a><i aria-hidden="true">→</i>
-  <span aria-current="page"><b>Dex</b> Build, train and deploy the task</span><i aria-hidden="true">→</i>
-  <a href="https://nvlabs.github.io/DexScale/dex-scale/"><b>DexScale <span aria-hidden="true">↗</span></b> Run it at scale</a>
+  <div><a href="https://isaac-sim.github.io/IsaacLab/"><b>Isaac Lab <span aria-hidden="true">↗</span></b> Simulate the world</a><a class="dex-button dex-button-quiet" href="https://github.com/isaac-sim/IsaacLab" aria-label="Isaac Lab on GitHub">GitHub <span aria-hidden="true">↗</span></a></div><i aria-hidden="true">→</i>
+  <div><a href="https://nvlabs.github.io/Fabrics/"><b>Fabrics <span aria-hidden="true">↗</span></b> Shape the motion</a><a class="dex-button dex-button-quiet" href="https://github.com/NVlabs/Fabrics" aria-label="Fabrics on GitHub">GitHub <span aria-hidden="true">↗</span></a></div><i aria-hidden="true">→</i>
+  <div><a href="https://nvlabs.github.io/DexRL/"><b>DexRL <span aria-hidden="true">↗</span></b> Define the learning</a><a class="dex-button dex-button-quiet" href="https://github.com/NVlabs/DexRL" aria-label="DexRL on GitHub">GitHub <span aria-hidden="true">↗</span></a></div><i aria-hidden="true">→</i>
+  <div><span aria-current="page"><b>Dex</b> Build, train and deploy the task</span><a class="dex-button dex-button-quiet" href="https://github.com/NVlabs/Dex" aria-label="Dex on GitHub">GitHub <span aria-hidden="true">↗</span></a></div><i aria-hidden="true">→</i>
+  <div><a href="https://nvlabs.github.io/DexScale/"><b>DexScale <span aria-hidden="true">↗</span></b> Run it at scale</a><a class="dex-button dex-button-quiet" href="https://github.com/NVlabs/DexScale" aria-label="DexScale on GitHub">GitHub <span aria-hidden="true">↗</span></a></div>
 </div>
 ```
 
