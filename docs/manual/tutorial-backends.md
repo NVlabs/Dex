@@ -1,5 +1,8 @@
 # Change physics and rendering
 
+You have trained, played and deployed a shipped recipe. The tutorials from here
+make it your own, starting with the simulator under it.
+
 A Kuka-Allegro or Rizon-Sharpa task does not name its simulator. Physics and
 rendering are selectors on the command line, so the same task trains on PhysX
 or Newton physics and renders its cameras with Isaac Sim RTX or Newton's
@@ -71,3 +74,6 @@ python scripts/rl/play.py --wandb_run "name:<entity>/<project>/<run name>" \
 
 [Physics and rendering](reference-physics.md#physics-selection-for-kuka-and-rizon)
 holds the full selection rules.
+
+Next: [Add a task](tutorial-task.md) assembles a task of your own from the
+shipped parts.

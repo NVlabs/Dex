@@ -1,5 +1,9 @@
 # ADEPT: pre-train, post-train, distill
 
+This tutorial submits to a cluster as [Launch on a cluster](tutorial-scale.md)
+does and hands teacher checkpoints on as [Teacher to student](tutorial-chain.md)
+does.
+
 ADEPT learns reposing first, transfers that behavior through behaviour cloning
 (BC) and PPO post-training, then distills a perceptive policy. This tutorial
 follows **Rizon-Sharpa FMB insertion** through those three stages, from a
@@ -290,3 +294,6 @@ test-tube, motor-rotor and plug/socket tasks. `_newton` recipes are backend
 variants, not paper reproduction settings. Their contact settings and
 prerequisites are described in the
 [physics reference](reference-physics.md#newton-reposing-prerequisite).
+
+Next: [FOVI-Dex](tutorial-fovidex.md) trains a camera policy in one stage, with
+no teacher.

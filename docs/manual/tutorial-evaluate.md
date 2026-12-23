@@ -1,5 +1,8 @@
 # Evaluate a checkpoint
 
+[Run a shipped recipe](tutorial-recipe.md) left you a run, on W&B or under
+`logs/dex_rl/`; this page plays it.
+
 `scripts/rl/play.py` rolls a trained policy out in simulation. The policy comes
 from the run's saved configuration, and the environment is the task's current
 defaults with the run's saved overrides; given a run, it also fetches the run's
@@ -65,4 +68,4 @@ inputs as video. It is opt-in, configured in the agent YAML's `evaluation:`
 block; [periodic in-distribution evaluation](reference-training.md#periodic-in-distribution-evaluation)
 documents the keys.
 
-Next: [deploy a student](tutorial-deploy.md).
+Next: [Launch on a cluster](tutorial-scale.md) submits recipes to a cluster.

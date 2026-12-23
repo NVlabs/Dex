@@ -191,6 +191,9 @@ recipes only.
 
 ## Training a recipe stage on dex-scale
 
+DexScale does not call this API: [Scale with DexScale](tutorial-dexscale.md) shows how a recipe
+stage reaches DexScale through its own integration.
+
 [`dextrah.training.stage_source`](../../src/dextrah/training/stage_source.py)
 exposes the existing recipe to another training host. The host names the recipe,
 stage and checkpoint inputs; it does not copy the recipe or add dex-scale keys.
@@ -254,3 +257,18 @@ Process placement and run-identity flags belong to the host and are refused in
 source passthrough. This is a training API; native play/evaluation uses its
 existing checkpoint replay path. Native launches
 and native resume continue through the ordinary launcher.
+
+## Retained-stage reconstruction
+
+Reuse requires the same environment count and spacing; a changed grid is rejected before
+replication. Use a fresh simulation to change the layout.
+
+With the optional Isaac Lab stage-reuse patch, environment reconstruction inside
+`SimulationContext.reuse_stage()` keeps the simulation's existing clone plan and
+uses native replication's reuse path. Fresh environment wrappers and task graphs
+are still constructed. Ordinary standalone construction does not require the patch.
+Changing physical assets requires a patch version exposing
+`SimulationContext.reuse_stage(scene_edit=callback)`: the callback authors replacement
+USD prims before environment reconstruction. This boundary supports headless PhysX
+only. A patch without that argument requires a fresh simulation for asset changes;
+simply changing an asset config does not replace retained USD prims.

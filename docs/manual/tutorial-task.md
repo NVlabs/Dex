@@ -1,5 +1,8 @@
 # Add a task
 
+You have run shipped tasks end to end, on the physics and renderer you chose
+([Change physics and rendering](tutorial-backends.md)); this page writes a new one.
+
 A new Dex task is mostly assembly: a configuration that selects a program
 builder and its parts, a registration, an agent YAML and a recipe. This page
 lists the files in the order you write them, using the Rizon-Sharpa lift as the
@@ -93,3 +96,6 @@ Pin the new recipe's observation groups to its layout table in
 `tests/program/test_recipes.py`, as the shipped recipes are: dex-rl sizes the
 named channels from the environment but does not compare their order with the
 task's table.
+
+Next: [Add a robot](tutorial-robot.md) adds a cell of your own for a task to
+pick.

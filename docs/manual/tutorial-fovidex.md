@@ -1,5 +1,10 @@
 # FOVI-Dex: foveated perceptive RL
 
+Like [ADEPT](tutorial-adept.md), FOVI-Dex submits to a cluster; unlike ADEPT,
+it needs no teacher, and it plays and deploys as
+[Evaluate a checkpoint](tutorial-evaluate.md) and
+[Zero-code deployment](tutorial-deploy.md) do.
+
 FOVI-Dex trains a camera policy with reinforcement learning alone: no
 demonstrations, and no state teacher to distill. Its camera is foveated. It
 renders fine detail where the policy looks and coarse context around it into
@@ -201,3 +206,7 @@ retina grid. The run records the folder's path, so keep the folder unchanged at
 that path wherever the run trains, plays or deploys; a cluster job sees it
 through `--mount` ([assets and mounts](reference-cluster.md#assets-and-mounts)).
 Your encoder stays under the DINOv3 License.
+
+This is the last tutorial. [Architecture](architecture.md) explains what the
+tutorials build on, and the [command reference](reference.md) holds the
+launchers' commands.

@@ -1,5 +1,8 @@
 # Add a sensor
 
+With a task and a robot of your own ([Add a task](tutorial-task.md),
+[Add a robot](tutorial-robot.md)), what is left is what the task senses.
+
 A sensor in Dex is a source node: it reads the simulator and publishes tensors
 that other nodes and the observation layouts consume. The shipped sources are
 the cameras of a cell's rig ([`camera_rig.py`](../../src/dextrah/nodes/camera_rig.py):
@@ -80,3 +83,6 @@ A sensor with no robot-side stream stays training-only: the depth student
 declares `NO_DEPLOY`, and teachers read contact forces as privileged
 observations. [Add a task](tutorial-task.md) covers the rest of a task, and
 [Zero-code deployment](tutorial-deploy.md) shows a plan in use.
+
+That completes making Dex your own. Next: the methods from the papers, starting
+with [ADEPT: pre-train, post-train, distill](tutorial-adept.md).

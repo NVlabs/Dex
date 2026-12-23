@@ -42,6 +42,7 @@
   <a href="configuration/#randomization-on-a-curriculum"><span class="dex-eyebrow">07 / RANDOMIZE</span><strong>Randomize on a curriculum</strong><span>Physics, actuator gains, state noise and forces, and for cameras materials, textures and lighting; ranges widen as the success rate clears its threshold.</span><b>Randomization ↗</b></a>
   <a href="configuration/"><span class="dex-eyebrow">08 / CONFIGURE</span><strong>Change a run from its recipe</strong><span>Literal YAML recipes, overrides after <code>--</code> and loud refusals for anything undeclared or missing.</span><b>Configuration ↗</b></a>
   <a href="tutorial-backends/"><span class="dex-eyebrow">09 / SWITCH</span><strong>Keep the task, change the simulator</strong><span>Train the same task on PhysX or Newton physics and, independently, render its cameras with RTX or the experimental Newton and OVRTX renderers.</span><b>Physics and rendering ↗</b></a>
+  <a class="dex-capability-wide" href="tutorial-dexscale/"><span class="dex-eyebrow">10 / SCALE</span><strong>Disaggregate training with DexScale</strong><span>Simulation workers and DexRL learners run as separate processes that you place and manage independently, exchanging experience through shared GPU storage, and supported settings of a running experiment can change while it trains.</span><b>Scale with DexScale ↗</b></a>
 </div>
 ```
 
@@ -137,20 +138,33 @@ quickstart
 
 ```{toctree}
 :hidden:
-:caption: Tutorials
+:caption: "Tutorials: train with a shipped recipe"
 
 tutorials
 tutorial-recipe
 tutorial-evaluate
-tutorial-deploy
+tutorial-scale
+tutorial-dexscale
 tutorial-chain
-tutorial-adept
-tutorial-fovidex
+tutorial-deploy
+```
+
+```{toctree}
+:hidden:
+:caption: "Tutorials: make it your own"
+
+tutorial-backends
 tutorial-task
 tutorial-robot
 tutorial-sensor
-tutorial-backends
-tutorial-scale
+```
+
+```{toctree}
+:hidden:
+:caption: "Tutorials: methods from the papers"
+
+tutorial-adept
+tutorial-fovidex
 ```
 
 ```{toctree}

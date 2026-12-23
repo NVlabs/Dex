@@ -1,5 +1,8 @@
 # Run a shipped recipe
 
+The first tutorial needs only the [installation](installation.md) and the
+quickstart's smoke run ([before you begin](tutorials.md#before-you-begin)).
+
 Every Dex training run starts from a recipe: a literal YAML file under
 `configs/train/` that names the task, the agent YAML and the run's settings.
 The recipe launcher renders it into one `scripts/rl/train.py` command and runs

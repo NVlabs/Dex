@@ -1,5 +1,10 @@
 # Teacher to student
 
+You can run, play and scale one recipe ([Run a shipped recipe](tutorial-recipe.md)
+to [Scale with DexScale](tutorial-dexscale.md)); this page chains two. If you
+submitted the Kuka-Allegro lift teacher in [Launch on a cluster](tutorial-scale.md),
+that run can be the teacher in step 2.
+
 Dex trains dexterous skills in stages. A teacher learns with PPO from
 privileged simulator state; a student learns from cameras by imitating it with
 DAgger. Each stage is a recipe in `configs/train/`, and each hands the next
@@ -74,3 +79,6 @@ no best checkpoint), and a bare `#best` takes any one of them.
 2. **Lift student:** `kuka_allegro_lift_distill_stereo`, with
    `--teacher_ckpt=wandb:<entity>/<project>/<teacher run id>`. Its 30000 updates take five to
    seven hours and the workflow completes.
+
+Next: [Zero-code deployment](tutorial-deploy.md) runs the student in the sim
+plant.

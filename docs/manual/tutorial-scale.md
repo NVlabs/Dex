@@ -1,8 +1,13 @@
-# Launch at scale
+# Launch on a cluster
 
-The recipe that runs on your machine is the recipe that runs on a cluster. Dex
-supports two ways to scale a run: submitting it to an OSMO cluster through the
-recipe launcher, and handing a recipe stage to DexScale's training host.
+You have run a recipe on your machine and played its checkpoint
+([Evaluate a checkpoint](tutorial-evaluate.md)); this page takes recipes
+beyond your machine.
+
+The recipe that runs on your machine is the recipe that runs on a cluster: the
+recipe launcher submits it to an OSMO cluster. The next tutorial,
+[Scale with DexScale](tutorial-dexscale.md), runs simulation and learning
+apart instead.
 
 ## Submit a recipe to OSMO
 
@@ -54,41 +59,8 @@ osmo workflow cancel <workflow_id>
 A recipe with `stages:` runs training runs back to back: for example, the
 insertion post-training recipes run a DAgger stage on a reposing teacher, then
 a PPO stage the launcher starts from its checkpoint. One launch runs the whole
-chain, and `--stage <name>` reruns one stage alone. [Teacher to
-student](tutorial-chain.md) uses them.
+chain, and `--stage <name>` reruns one stage alone. The
+[ADEPT tutorial](tutorial-adept.md#2-post-train-an-fmb-insertion-teacher) runs one.
 
-## Train a recipe stage on DexScale
-
-[`dextrah.training.stage_source`](../../src/dextrah/training/stage_source.py)
-resolves one recipe stage for another training host without launching it. The
-host names the recipe, the stage and its checkpoint inputs; the recipe is not
-copied and gains no host keys:
-
-```python
-from dextrah.training.stage_source import resolve_stage
-
-source = resolve_stage(
-    "configs/train/lift/kuka_allegro_lift_distill_stereo.yaml",
-    None,
-    inputs={"teacher_ckpt": "/abs/path/to/teacher.pth"},
-)
-```
-
-Resolution uses the launcher's own merge rules and training parser, and the
-host keeps run identity, process placement and mounts. DexScale's own
-documentation covers running Dex tasks on its elastic training host.
-
-## Retained-stage reconstruction
-
-Reuse requires the same environment count and spacing; a changed grid is rejected before
-replication. Use a fresh simulation to change the layout.
-
-With the optional Isaac Lab stage-reuse patch, environment reconstruction inside
-`SimulationContext.reuse_stage()` keeps the simulation's existing clone plan and
-uses native replication's reuse path. Fresh environment wrappers and task graphs
-are still constructed. Ordinary standalone construction does not require the patch.
-Changing physical assets requires a patch version exposing
-`SimulationContext.reuse_stage(scene_edit=callback)`: the callback authors replacement
-USD prims before environment reconstruction. This boundary supports headless PhysX
-only. A patch without that argument requires a fresh simulation for asset changes;
-simply changing an asset config does not replace retained USD prims.
+Next: [Scale with DexScale](tutorial-dexscale.md) hands a recipe stage to
+DexScale, which runs simulation and learning as separate processes.

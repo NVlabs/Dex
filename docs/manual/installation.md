@@ -59,6 +59,7 @@ Stage reuse and texture randomization under captured Newton camera rendering
 need it too (see
 [Rendering prerequisites](reference-physics.md#rendering-prerequisites)). DexScale
 does not depend on Dex; Dex supplies the tasks.
+[Scale with DexScale](tutorial-dexscale.md) explains what it changes about training.
 
 ## Assets
 

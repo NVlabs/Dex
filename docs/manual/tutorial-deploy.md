@@ -1,5 +1,8 @@
 # Zero-code deployment
 
+[Teacher to student](tutorial-chain.md) left you a Kuka-Allegro stereo
+student's run; this page deploys it.
+
 A trained Dex student deploys from its run. You write no export script, no
 observation code and no glue between the policy and the robot process: a
 machine YAML names the run, and one command rebuilds the trained program and
@@ -100,5 +103,6 @@ to an external stream. A publisher sends the two-part header and RGB message at
 the image size the run recorded. A Rizon-Sharpa student's stereo keys are `left`
 and `center`, and its cell is `rizon4s_sharpa`.
 
-Next: [evaluate a checkpoint](tutorial-evaluate.md) in simulation, or read how
-one declaration becomes both builds in [Architecture](architecture.md).
+[Architecture](architecture.md) explains how one declaration becomes both
+builds. That completes the shipped-recipe path. Next:
+[Change physics and rendering](tutorial-backends.md) starts making it your own.

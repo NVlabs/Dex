@@ -49,7 +49,7 @@ The shipped recipe is sized for 4 GPUs: `--num_gpus 4` runs
 configuration under `configs/`, and the files deployment reads
 ([saved artifacts](reference-training.md#saved-artifacts)). A cluster
 submission drops `--local` and adds `--profile`, `--workflow_name` and
-`--memory`; [Launch at scale](tutorial-scale.md#submit-a-recipe-to-osmo)
+`--memory`; [Launch on a cluster](tutorial-scale.md#submit-a-recipe-to-osmo)
 shows the complete command.
 
 ## Play the policy

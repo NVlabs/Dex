@@ -16,36 +16,42 @@ The bounded commands in these tutorials exercise the workflow. They do not
 reproduce the shipped recipes' full training budgets or the recorded policies
 on the [home page](index.md).
 
-## Pick a capability
-
-| Capability | Tutorial | Result you can check |
-|------------|----------|----------------------|
-| Recipes and the launcher | [Run a shipped recipe](tutorial-recipe.md) | the rendered training command, a smoke run and a run directory |
-| Evaluation from the run record | [Evaluate a checkpoint](tutorial-evaluate.md) | a played policy with tracked success |
-| Zero-code deployment | [Zero-code deployment](tutorial-deploy.md) | a printed plan, then a student driving the sim plant |
-| Teacher to student | [Teacher to student](tutorial-chain.md) | a stereo student trained from your lift teacher |
-| ADEPT training | [Pre-train, post-train, distill](tutorial-adept.md) | a perceptive FMB student distilled from a post-trained reposing policy |
-| FOVI-Dex training | [Foveated perceptive RL](tutorial-fovidex.md) | a foveated camera policy trained in one stage, played and deployed in the sim plant |
-| Task assembly | [Add a task](tutorial-task.md) | a new task that smokes like a shipped one |
-| Robots as cells | [Add a robot](tutorial-robot.md) | a new cell the cell tests accept |
-| Sensors as nodes | [Add a sensor](tutorial-sensor.md) | a source node a student's layout can name |
-| Physics and rendering backends | [Change physics and rendering](tutorial-backends.md) | the same task on Newton |
-| Cluster runs and DexScale | [Launch at scale](tutorial-scale.md) | a printed cluster submission |
+<a id="pick-a-capability"></a>
 
 ## Follow the path
 
-1. [Run a shipped recipe](tutorial-recipe.md), then
-   [evaluate it](tutorial-evaluate.md).
-2. [Distill a student](tutorial-chain.md) from your teacher and
-   [deploy it](tutorial-deploy.md).
-3. [Train with ADEPT](tutorial-adept.md): pre-train reposing, post-train an FMB
-   insertion teacher, then distill a perceptive student.
-4. [Train with FOVI-Dex](tutorial-fovidex.md): learn the instructed clutter
-   lift from a foveated camera in one stage, with no teacher.
-5. [Change the backend](tutorial-backends.md) or
-   [add a task](tutorial-task.md) of your own.
-6. [Launch at scale](tutorial-scale.md) when a recipe is ready for its full
-   budget.
+The tutorials form one path, and each page starts from what the one before it
+left you with. The first group trains a shipped recipe, scales it on a cluster
+and on DexScale, and deploys its student; the second makes the simulator, the
+task, the robot and the sensors your own; the third follows the methods from
+the papers.
+
+### Train with a shipped recipe
+
+| Step | Tutorial | Result you can check |
+|------|----------|----------------------|
+| 1 | [Run a shipped recipe](tutorial-recipe.md) | the rendered training command, a smoke run and a run directory |
+| 2 | [Evaluate a checkpoint](tutorial-evaluate.md) | a played policy with tracked success |
+| 3 | [Launch on a cluster](tutorial-scale.md) | a printed cluster submission |
+| 4 | [Scale with DexScale](tutorial-dexscale.md) | the `task_args` and asset trees DexScale reads from a recipe |
+| 5 | [Teacher to student](tutorial-chain.md) | a stereo student trained from your lift teacher |
+| 6 | [Zero-code deployment](tutorial-deploy.md) | a printed plan, then a student driving the sim plant |
+
+### Make it your own
+
+| Step | Tutorial | Result you can check |
+|------|----------|----------------------|
+| 7 | [Change physics and rendering](tutorial-backends.md) | the same task on Newton |
+| 8 | [Add a task](tutorial-task.md) | a new task that smokes like a shipped one |
+| 9 | [Add a robot](tutorial-robot.md) | a new cell the cell tests accept |
+| 10 | [Add a sensor](tutorial-sensor.md) | a source node a student's layout can name |
+
+### Methods from the papers
+
+| Step | Tutorial | Result you can check |
+|------|----------|----------------------|
+| 11 | [ADEPT: pre-train, post-train, distill](tutorial-adept.md) | a perceptive FMB student distilled from a post-trained reposing policy |
+| 12 | [FOVI-Dex: foveated perceptive RL](tutorial-fovidex.md) | a foveated camera policy trained in one stage, played and deployed in the sim plant |
 
 [Architecture](architecture.md) explains what the tutorials build on, and the
 [cheat sheet](cheat-sheet.md) keeps the commands in one place.

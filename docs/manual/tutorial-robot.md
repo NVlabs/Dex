@@ -1,5 +1,8 @@
 # Add a robot
 
+[Add a task](tutorial-task.md) picked a shipped robot by its cell; this page
+adds a cell of your own.
+
 A robot enters Dex once, as a **cell**, and every task builder finds it there
 by its profile name. Three cells ship in the robots index,
 [`ROBOT_CELLS`](../../src/dextrah/robots/__init__.py): `kuka_allegro`,
@@ -54,5 +57,8 @@ pose-and-PCA action builds on the active arm of any profile.
 6. `tests/program/test_cells.py` checks every indexed cell (every field set,
    imports without Kit); pin the new cell's sources there.
 
-Then [add a task](tutorial-task.md) that takes its profile and articulation from
-the new cell.
+A task takes its profile and articulation from the new cell as
+[Add a task](tutorial-task.md#1-pick-the-robot-by-its-cell) shows.
+
+Next: [Add a sensor](tutorial-sensor.md) adds a source node a student's layout
+can name.

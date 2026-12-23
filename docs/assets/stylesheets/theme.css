@@ -143,6 +143,7 @@ body:has(.dex-home) .bd-article > section > h1 {
 .dex-capabilities b { margin-top: auto; color: var(--pst-color-primary); font-size: .8rem; }
 .dex-capabilities a:hover strong { color: var(--pst-color-primary); }
 .dex-capabilities a:focus-visible { outline: 3px solid var(--pst-color-primary); outline-offset: 5px; }
+.dex-capabilities > a.dex-capability-wide { grid-column: 1 / -1; }
 .dex-contribute .dex-button-primary { background: #b8e36c; color: #15210d; border: 1px solid #96c64d; }
 .dex-contribute .dex-button-quiet { color: var(--pst-color-text-base); border: 1px solid var(--pst-color-border); }
 .dex-contribute { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; border: 1px solid var(--pst-color-border); border-radius: 10px; background: var(--pst-color-surface); padding: clamp(1.25rem, 3vw, 2rem); margin: 2.5rem 0 1.3rem; }
