@@ -207,7 +207,6 @@ register_task(args_cli.task)
 def main() -> None:
     task_id = args_cli.task
     num_envs = args_cli.num_envs
-    device = getattr(args_cli, "device", "cuda")
     run_cfg = args_cli._run_cfg
 
     bind_checkpoint_trees(task_id, run_cfg, args_cli.checkpoint, robot=False)
@@ -224,13 +223,14 @@ def main() -> None:
     task_tokens = task_override_tokens(run_cfg, extra_args)
     env_cfg = parse_isaac_env_cfg(
         task_id,
-        device=device,
+        device=args_cli.device,
         num_envs=num_envs,
         task_overrides=merge_task_overrides(run_cfg.get("task_overrides"), task_tokens),
     )
     apply_env_block(env_cfg, run_cfg.get("env"))
     apply_overrides(env_cfg, extra_args, "env")
     simulation_runtime.launch(env_cfg, args_cli)
+    device = env_cfg.sim.device
 
     import gymnasium as gym
     import isaaclab_tasks  # noqa: F401

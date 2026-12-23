@@ -74,6 +74,10 @@ TACTILE_KEYS = ("port",)
 _TACTILE = "tactile: {port: <port>}"
 _KEY_REASONS = {
     "adr_custom_cfg_dict": "the plant and the host take the ADR level from the checkpoint sidecar",
+    "foveated_supersampling": (
+        "the run states whether its policy pools the foveated image it samples "
+        "(env.foveated_camera.pool_enabled_deploy)"
+    ),
     "node_config_overrides": "a program task's nodes are the plan's; an override voids its digest",
     "sim": "the sim worker's viewport is the launcher's --gui flag",
 }
@@ -183,11 +187,11 @@ def program_refusals(cfg: Mapping[str, Any], args: argparse.Namespace, plan: dic
     never a default, so no socket listens on an interface the yaml does not name. ``tactile``
     (``port`` only, the legacy ``transport`` key refused) is required iff the plan streams
     TacMap — the robot process binds it, and the sim worker (two terminals under
-    ``--process``) publishes to it. ``cameras`` is bound by cell
-    camera key once the cell is known (``launch_transport``). ``cell`` (one of
-    ``ROBOT_CELLS``) is required with ZMQ cameras or ``viser``;
-    ``viser`` needs a plan whose cameras are the stereo pair (``VISER_CAMERAS``). The robot
-    process boots the plan's policy source, so the plan must have one. A speed the robot runs at
+    ``--process``) publishes to it. ``cameras`` is bound by cell camera key once the cell
+    is known (``launch_transport``). ``cell`` (one of ``ROBOT_CELLS``) is required with
+    ZMQ cameras or ``viser``; ``viser`` needs a plan whose cameras are the stereo pair
+    (``VISER_CAMERAS``). The robot process boots the plan's policy source, so the plan
+    must have one. A speed the robot runs at
     from the plan (a robot process's frozen ``arm_speed_scale`` / ``hand_speed_scale`` pinned
     from a plan nominal) lies within its declared training range, recorded with the plan
     in ``frozen_ranges``. A nominal speed without that range is refused.
@@ -558,10 +562,11 @@ def bind_feeds(
     clock: Clock,
 ) -> tuple[Feed, ...]:
     """One feed per device source of the plan other than the joints: one per declared camera
-    pair (``PlantPorts.camera_pairs``, both eyes staged together), one per other camera, and
+    pair (``PlantPorts.camera_pairs``, both eyes staged together), one per other camera,
     the TacMap stream on ``tactile_port`` (on the camera wire, under the same stamp-domain
     guard; its maps arrive in the record's ``driver_finger_order`` and are matched by name
-    into ``finger_order``).
+    into ``finger_order``), and one per other device stream, read from the sim plant's
+    stream region ``region_name(shm_name, port)``.
 
     Without ``camera_ports`` each camera reads its SHM region ``region_name(shm_name, port)``
     (attached on its first poll), a pair's two regions under one monotonic-to-wall offset.
@@ -575,7 +580,10 @@ def bind_feeds(
             ZMQ camera keys that are not exactly the plan's cell cameras.
     """
     from dextrah.deployment.camera_feeds import ShmCameraFeed, shm_pair
-    from dextrah.deployment.program.feeds import tactile_feed
+    from dextrah.deployment.program.feeds import (
+        ShmStreamFeed,
+        tactile_feed,
+    )
     from dextrah.deployment.program.ports import input_specs
     from dextrah.deployment.program.sim_worker import plant_ports, region_name
     from dextrah.program.contract import PROCESS
@@ -630,6 +638,8 @@ def bind_feeds(
                     address=bind_address,
                 )
             )
+        for port, spec in ports.stream_specs.items():
+            feeds.append(ShmStreamFeed(port, shm_name, spec, clock))
     except BaseException:
         for feed in feeds:
             feed.close()
@@ -923,7 +933,7 @@ def main(argv: list[str] | None = None) -> None:
     from dextrah.deployment.program.host import ProgramRobotHost
     from dextrah.deployment.program.ports import input_specs
     from dextrah.deployment.program.scaffold import program_scaffold
-    from dextrah.deployment.program.schema import load_plan
+    from dextrah.deployment.program.schema import commanded_statements, load_plan
     from dextrah.deployment.program.sim_worker import read_tokens
     from dextrah.deployment.utils import LoopTimer
     from dextrah.deployment.yaml_utils import load_yaml_config
@@ -950,7 +960,12 @@ def main(argv: list[str] | None = None) -> None:
 
         def make_driver(policy_obs: dict[str, torch.Tensor]) -> DexRLPolicyDriver:
             return DexRLPolicyDriver(
-                policy_obs, action.shape[-1], policy_cfg, args.checkpoint, args.device
+                policy_obs,
+                action.shape[-1],
+                policy_cfg,
+                args.checkpoint,
+                args.device,
+                env_stated=commanded_statements(plan),
             )
 
     feeds = bind_feeds(

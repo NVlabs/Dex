@@ -2,15 +2,17 @@
 
 ``validate_deployment`` derives each robot process's members as the backward closure from its
 declared outputs, cut at its declared inputs, makes every node no robot process claims a member
-of the sim complement, and refuses a plan in which one of them reads a robot member's product its
-process does not declare (``tests/test_deploy_complement_cuts.py`` pins the refusal); the export ships
-the validated regions. The complement makes the processes a partition of the graph whatever the
-closures are, so a plan whose policy closure lost a node still validates, with that node in the
-sim.
+of the sim complement except the training-only nodes (each stand-in's served node and every node
+wired downstream of it, which no process runs), and refuses a plan in which one of them reads a
+robot member's product its process does not declare; the export ships the validated regions.
+For a plan without a stand-in the complement makes the processes a partition of the graph
+whatever the closures are, so a plan whose policy closure lost a node still validates, with
+that node in the sim.
 
 ``ROBOT_MEMBERS`` therefore states the nodes each robot process of every deployable case runs,
 and each case's exported robot members must equal it; the sim's members are every other node of
-the graph. A negative case cuts one visuotactile policy node out of its closure, which still
+the graph but the training-only ones (``TRAINED_ONLY_BY_CASE``). A negative case cuts one
+visuotactile policy node out of its closure, which still
 validates and still partitions the graph, and the stated members no longer match. A focused
 regression pins the RS insertion students' position output without a retired teacher velocity.
 """
@@ -54,6 +56,29 @@ LIFT_POLICY = (
 # The students read fabric position directly; proprioception is their sim-side teacher's.
 STUDENT_POLICY = ("action_mapping", "fk_noisy", "left_image_preproc", "right_image_preproc")
 TACTILE = ("tactile_anchor", "tactile_anchor_fk", "tactile_preproc")
+# The foveated policy turns its own gaze, samples its image out of the lens's frame and
+# encodes it and its instruction; the lens camera and the episode's instruction are the sim's,
+# and the traced camera and the gaze's teacher run on no plant.
+FOVEATED_POLICY = (
+    "action_mapping",
+    "action_split",
+    "fk_noisy",
+    "frozen_vision_encoder",
+    "gaze",
+    "instruction_code",
+    "last_actions",
+    "nominal_delta_noisy",
+    "retina_sampler",
+)
+GAZED = ("action_split", "gaze", "retina_sampler")
+
+
+# The traced camera and the gaze's teacher only train: no process runs them.
+TRAINING_ONLY = ("foveated_camera", "gaze_teacher")
+TRAINED_ONLY_BY_CASE = {
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program": TRAINING_ONLY,
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": TRAINING_ONLY,
+}
 
 
 def _on_robot(*policy: str) -> dict[str, tuple[str, ...]]:
@@ -61,8 +86,14 @@ def _on_robot(*policy: str) -> dict[str, tuple[str, ...]]:
 
 
 ROBOT_MEMBERS = {
-    "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program": _on_robot(
-        *(name for name in LIFT_POLICY if name != "right_image_preproc"), "wrist_image_preproc"
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program": _on_robot(*FOVEATED_POLICY),
+    # The foveated policy without a gaze to turn or a retina to sample through.
+    "Dextrah-RizonSharpa-FixedCameraClutterLift-Program": _on_robot(
+        *(name for name in FOVEATED_POLICY if name not in GAZED)
+    ),
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": _on_robot(*FOVEATED_POLICY, *TACTILE),
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program": _on_robot(
+        *(name for name in FOVEATED_POLICY if name not in GAZED), *TACTILE
     ),
     KA_LIFT: _on_robot(*LIFT_POLICY),
     "Dextrah-RizonSharpa-Lift-Distill-Program": _on_robot(*LIFT_POLICY),
@@ -122,7 +153,9 @@ def test_every_plan_runs_the_stated_members_on_the_robot(head: Head) -> None:
     processes = head.plan["processes"]
     assert _robot_members(head.plan) == _stated(head.case.id)
     assert processes[PROCESS.SIM]["members"] == sorted(
-        set(head.program.graph.nodes).difference(*ROBOT_MEMBERS[head.case.id].values())
+        set(head.program.graph.nodes).difference(
+            *ROBOT_MEMBERS[head.case.id].values(), TRAINED_ONLY_BY_CASE.get(head.case.id, ())
+        )
     )
 
 

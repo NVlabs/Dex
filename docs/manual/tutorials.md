@@ -25,6 +25,7 @@ on the [home page](index.md).
 | Zero-code deployment | [Zero-code deployment](tutorial-deploy.md) | a printed plan, then a student driving the sim plant |
 | Teacher to student | [Teacher to student](tutorial-chain.md) | a stereo student trained from your lift teacher |
 | ADEPT training | [Pre-train, post-train, distill](tutorial-adept.md) | a perceptive FMB student distilled from a post-trained reposing policy |
+| FOVI-Dex training | [Foveated perceptive RL](tutorial-fovidex.md) | a foveated camera policy trained in one stage, played and deployed in the sim plant |
 | Task assembly | [Add a task](tutorial-task.md) | a new task that smokes like a shipped one |
 | Robots as cells | [Add a robot](tutorial-robot.md) | a new cell the cell tests accept |
 | Sensors as nodes | [Add a sensor](tutorial-sensor.md) | a source node a student's layout can name |
@@ -39,9 +40,11 @@ on the [home page](index.md).
    [deploy it](tutorial-deploy.md).
 3. [Train with ADEPT](tutorial-adept.md): pre-train reposing, post-train an FMB
    insertion teacher, then distill a perceptive student.
-4. [Change the backend](tutorial-backends.md) or
+4. [Train with FOVI-Dex](tutorial-fovidex.md): learn the instructed clutter
+   lift from a foveated camera in one stage, with no teacher.
+5. [Change the backend](tutorial-backends.md) or
    [add a task](tutorial-task.md) of your own.
-5. [Launch at scale](tutorial-scale.md) when a recipe is ready for its full
+6. [Launch at scale](tutorial-scale.md) when a recipe is ready for its full
    budget.
 
 [Architecture](architecture.md) explains what the tutorials build on, and the

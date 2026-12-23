@@ -1,5 +1,6 @@
 """Independent program cameras and the TacMap stream consume one two-part wire
-(``camera_feeds.ZmqFeed``: ``zmq_camera`` and ``program.feeds.tactile_feed``).
+(``camera_feeds.ZmqFeed``: ``zmq_camera`` and ``program.feeds.tactile_feed``); the sim
+plant's other device streams are read from its stream regions (``ShmStreamFeed``).
 
 The stamps are the ones these cases always used (100 to 1300 ns); the domain guard's clock
 is stated beside them: 0, which puts every stamp within the bound.
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import struct
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
@@ -20,8 +22,13 @@ import zmq
 
 from dextrah.deployment import camera_feeds
 from dextrah.deployment.camera_feeds import ZmqFeed, zmq_camera
-from dextrah.deployment.program.feeds import tactile_feed
+from dextrah.deployment.program.feeds import (
+    ShmStreamFeed,
+    tactile_feed,
+)
 from dextrah.deployment.program.ports import PortSpec
+from dextrah.deployment.program.sim_worker import stream_region
+from dextrah.deployment.sim_shm import StreamSharedMemory
 from dextrah.deployment.utils import pack_zmq_frame, parse_zmq_frame
 from dextrah.program.contract import PORT
 from tests.ports import free_ports
@@ -385,3 +392,76 @@ def test_two_part_frames_reach_the_tactile_feed_over_loopback() -> None:
         assert feed.poll() is None and feed.frames == 2
     finally:
         feed.close()
+
+
+# ---- the sim plant's stream regions ----------------------------------------------------------
+
+STREAM_SPEC = PortSpec((1,), torch.int64)
+
+
+@pytest.fixture
+def stream() -> Iterator[tuple[str, StreamSharedMemory]]:
+    """The plant's side of one stream region, and the SHM name the robot process is given."""
+    shm_name = f"test_stream_{uuid.uuid4().hex[:12]}"
+    region = stream_region(shm_name, PORT.INSTRUCTION_INDEX, STREAM_SPEC, create=True)
+    yield shm_name, region
+    region.close()
+
+
+def _index(value: int) -> np.ndarray:
+    return np.array([value], dtype=np.int64)
+
+
+def test_stream_feed_delivers_each_newer_value_once_under_a_wall_stamp(
+    stream: tuple[str, StreamSharedMemory],
+) -> None:
+    shm_name, region = stream
+    feed = ShmStreamFeed(PORT.INSTRUCTION_INDEX, shm_name, STREAM_SPEC, time.time_ns)
+    try:
+        assert feed.poll() is None and feed.last_stamp_ns is None
+        written = time.monotonic_ns()  # the plant stamps CLOCK_MONOTONIC
+        region.write(_index(3), written)
+        values, stamp = feed.poll()
+        assert list(values) == [PORT.INSTRUCTION_INDEX]
+        delivered = values[PORT.INSTRUCTION_INDEX]
+        assert (delivered.tolist(), delivered.dtype) == ([3], torch.int64)
+        assert stamp == written + feed.offset_ns == feed.last_stamp_ns
+        assert abs(stamp - time.time_ns()) < 10**9
+        assert feed.poll() is None, "a value read twice is never a second sample"
+        region.write(_index(4), written)
+        assert feed.poll() is None, "a write under the same stamp is not a newer sample"
+        region.write(_index(5), written + 1)
+        assert feed.poll()[0][PORT.INSTRUCTION_INDEX].tolist() == [5]
+        assert delivered.tolist() == [3], "a delivered value owns its bytes"
+        assert feed.frames == 2
+    finally:
+        feed.close()
+
+
+def test_stream_feed_refuses_a_stamp_off_the_plants_clock(
+    stream: tuple[str, StreamSharedMemory],
+) -> None:
+    shm_name, region = stream
+    feed = ShmStreamFeed(PORT.INSTRUCTION_INDEX, shm_name, STREAM_SPEC, time.time_ns)
+    try:
+        region.write(_index(3), time.monotonic_ns() + 10**18)
+        with pytest.raises(ValueError, match=f"stream region '{shm_name}_instruction_index'"):
+            feed.poll()
+    finally:
+        feed.close()
+
+
+def test_stream_feed_names_a_missing_region() -> None:
+    feed = ShmStreamFeed(PORT.INSTRUCTION_INDEX, "test_stream_absent", STREAM_SPEC, time.time_ns)
+    with pytest.raises(FileNotFoundError, match="shm_test_stream_absent_instruction_index"):
+        feed.poll()
+
+
+def test_stream_feed_refuses_a_region_of_another_shape(
+    stream: tuple[str, StreamSharedMemory],
+) -> None:
+    shm_name, _ = stream
+    wider = PortSpec((1, 2), torch.int64)
+    feed = ShmStreamFeed(PORT.INSTRUCTION_INDEX, shm_name, wider, time.time_ns)
+    with pytest.raises(ValueError, match="bytes"):
+        feed.poll()

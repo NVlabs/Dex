@@ -125,7 +125,7 @@ class NewtonPrimitiveObject(AuthoredBeforeClone, IsaacPrimitiveObject):
     backend = PhysicsBackend.NEWTON
 
     def prepare_stage(self, num_envs: int) -> None:
-        ensure_env_object_xforms(num_envs)
+        ensure_env_object_xforms(num_envs, "object")
 
     def finish_prims(self, prim_paths: Sequence[str]) -> None:
         _convert_primitives_to_meshes(prim_paths)

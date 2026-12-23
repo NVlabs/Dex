@@ -43,7 +43,7 @@ VISER_KEYS = ("host", *VISER_PORT_KEYS, "publish_hz")
 _REPO_ROOT = str(checkout_root())
 
 
-def _resolve_repo_path(path: str) -> str:
+def resolve_repo_path(path: str) -> str:
     """Anchor a relative deployment resource path to this checkout."""
     if os.path.isabs(path):
         return path
@@ -211,7 +211,7 @@ def resolve_run(cfg: dict) -> ResolvedArtifacts:
             raise ValueError(
                 f"deploy config wandb.{key} is {REQUIRED_MARKER!r}: name the dex-rl run to deploy"
             )
-    cache_root = _resolve_repo_path(cfg.get("cache_root", "wandb_downloads"))
+    cache_root = resolve_repo_path(cfg.get("cache_root", "wandb_downloads"))
     run_dir = os.path.join(cache_root, wandb_cfg["run"])
 
     resolved = resolve_from_local_dir(run_dir)

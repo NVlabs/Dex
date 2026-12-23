@@ -2,7 +2,7 @@
 # What an OSMO job runs (dextrah.osmo renders and submits it), on Isaac Lab's public image
 # (deps.toml `image`): it clones dex at the submitted commit into the workspace root and the
 # deps.toml repos beside it at the commits the submission pinned, installs them into the image's
-# venv as the README's container steps do, applies the Warp patch, writes the workspace snapshot,
+# venv as the README's container steps do, applies the Newton patch, writes the workspace snapshot,
 # links the mounts and the output, then runs the command from the workspace root. Run artifacts
 # go to W&B from the training entrypoints; the job uploads nothing else unless the submission
 # declared an output.
@@ -83,9 +83,9 @@ clone_at() {
 }
 echo "  dex: $DEX_REPO_URL @ ${DEX_COMMIT:0:10}"
 clone_at "$checkout" "$DEX_REPO_URL" "$DEX_COMMIT"
-# deps.toml as shell variables (DRIVER_MIN, PINS, REPO_NAMES, REPO_URLS), read with the image's
-# Python before dextrah is installed. Assigned first: a failing read stops the job here, where an
-# eval of its empty output would not.
+# deps.toml as shell variables (DRIVER_MIN, PINS, REPO_NAMES, REPO_URLS, REPO_EXTRAS), read with
+# the image's Python before dextrah is installed. Assigned first: a failing read stops the job
+# here, where an eval of its empty output would not.
 assignments="$(env -u WANDB_API_KEY python3 -I "$checkout/src/dextrah/deps.py" shell "$checkout/deps.toml")"
 eval "$assignments"
 # DEX_REPO_REFS: `name=commit` for every deps.toml repo, on one line, read as words (no glob
@@ -106,7 +106,8 @@ for i in "${!REPO_NAMES[@]}"; do
     [[ -n "${pinned[$name]:-}" ]] || die "DEX_REPO_REFS has no commit for deps.toml repo $name"
     echo "  $name: ${REPO_URLS[$i]} @ ${pinned[$name]:0:10}"
     clone_at "$workspace_root/$name" "${REPO_URLS[$i]}" "${pinned[$name]}"
-    installs+=(-e "$workspace_root/$name")
+    extras="${REPO_EXTRAS[$i]}"
+    installs+=(-e "$workspace_root/$name${extras:+[$extras]}")
 done
 # The clones are complete: nothing after this reaches the git host with the job's token. The
 # helper goes too, since the store helper saves any credential a later https fetch succeeds with,
@@ -128,9 +129,9 @@ if command -v nvidia-smi >/dev/null; then
 fi
 
 # The README's container install, in one resolve so the pins hold with the repositories, then
-# the Warp patch. The installs run the repos' build code: they run without the W&B key.
+# the Newton patch. The installs run the repos' build code: they run without the W&B key.
 echo "=== Install ==="
-env -u WANDB_API_KEY uv pip install "${installs[@]}" -e "$checkout[dev]" "${PINS[@]}"
+env -u WANDB_API_KEY uv pip install "${installs[@]}" -e "$checkout[dev,foveated]" "${PINS[@]}"
 env -u WANDB_API_KEY python3 -c "import dextrah"
 env -u WANDB_API_KEY bash "$checkout/scripts/apply_isaac_patches.sh"
 

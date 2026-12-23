@@ -93,8 +93,8 @@ def world(tmp_path, monkeypatch):
 
     text = (REPO_ROOT / "deps.toml").read_text()
     text = text[: text.index("\n[[repos]]\n") + 1] + (
-        f'[[repos]]\nname = "dep-a"\nurl = "{HOST}dep-a.git"\nref = "develop"\n\n'
-        f'[[repos]]\nname = "dep-b"\nurl = "{HOST}dep-b.git"\nref = "{pinned}"\n'
+        f'[[repos]]\nname = "dep-a"\nurl = "{HOST}dep-a.git"\nref = "develop"\nextras = []\n\n'
+        f'[[repos]]\nname = "dep-b"\nurl = "{HOST}dep-b.git"\nref = "{pinned}"\nextras = []\n'
     )
     bare_repo(
         tmp_path,

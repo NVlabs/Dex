@@ -1,0 +1,23 @@
+# Rizon4s-Sharpa language-conditioned lift from clutter from the fixed Basler camera's whole
+# image, with touch: configs/train/clutter_lift/rizon_sharpa_clutter_lift_fixed_camera_ppo.yaml
+# on the task whose policy also reads the hand's TacMap maps of every object of the env, with
+# the agent yaml that reads them and the tree the maps' files are in.
+#
+# PhysX only: the TacMap sensor is a PhysX ray caster, and `physics=newton_mjwarp` is refused
+# when the task is built. The renderer and dome-light choices are the fixed-camera recipe's.
+#
+# Local sanity run:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 --recipe_yaml configs/train/clutter_lift/rizon_sharpa_clutter_lift_tactile_fixed_camera_ppo.yaml
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  rizon_sharpa_tactile: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/robots/rizon_sharpa_tactile
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program
+config_path: src/dextrah/envs/rizon_sharpa/clutter_lift/agents/dex_rl_tactile_fixed_camera_ppo_cfg.yaml
+num_envs: 208
+seed: 42
+wandb_project: ???
+experiment_name: rs_tactile_fixed_camera_clutter_lift_program_ppo
+hydra_args: {}

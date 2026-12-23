@@ -35,7 +35,7 @@ import torch
 from dex_tensors import engine
 from dex_tensors.engine import Feedback, Tick
 
-from dextrah.nodes.camera_rig import resolve_camera_rig
+from dextrah.nodes.camera_rig import renders_rgb, resolve_camera_rig
 from dextrah.nodes.contact import (
     ENV_PREFIX,
     ContactForcePenaltyNodeCfg,
@@ -191,6 +191,7 @@ class ReposingScene:
             renderer_type=scene_renderer_type(cfg),
             joint_rand_lower=None if start.joint_pos_lower is None else list(start.joint_pos_lower),
             joint_rand_upper=None if start.joint_pos_upper is None else list(start.joint_pos_upper),
+            ground_visible=not renders_rgb(cfg.cameras),
             sim_io=sim_io.articulation,
         )
         self.ground, self.lighting, self.articulation = (

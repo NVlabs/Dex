@@ -241,8 +241,7 @@ def bound_asset_trees(request: pytest.FixtureRequest) -> Iterator[None]:
         bind_trees(pins, pinned_by=str(ASSET_TREES))
     except HfHubHTTPError as error:
         error.add_note(
-            "Published asset tests need read access to nvidia/dex-assets and "
-            "nvidia/dex-assets-internal: set HF_TOKEN or "
+            "Published asset tests need read access to nvidia/dex-assets: set HF_TOKEN or "
             "HF_TOKEN_PATH, or prefill HF_HUB_CACHE with `hf download --repo-type dataset` "
             "using the pinned roots in tests/asset_trees.yaml and fabrics-sim's robot_trees.yaml."
         )

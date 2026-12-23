@@ -337,6 +337,7 @@ class NodeCfg:
         if cls is None or not issubclass(cls, _NodeBase):
             raise GraphError(f"{type(self).__name__}.class_type must name a node class")
         graph = _context.current_graph()
+        assert graph is not None  # current_graph() raises without a build context
         for k, v in wiring.items():
             if isinstance(v, (list, tuple)) and len(v) == 0:
                 raise GraphError(
@@ -346,6 +347,14 @@ class NodeCfg:
                 )
         derived = name if name is not None else _assignment_name(skip=1)
         deploy = graph._deploy
+        scope = graph._stand_in
+        if scope is not None and derived is None and cls.__name__ in graph._names:
+            # an unnamed scope member is named after its class in every build; a suffixed
+            # class name would be matched against deploy membership by its bare class name
+            raise GraphError(
+                f"{cls.__name__} in the stand-in scope for {scope.served}: unnamed, and its "
+                f"class name is already a node's — name it (assign it, or pass name=)"
+            )
         if deploy is not None and (derived or cls.__name__) not in deploy.members:
             # Non-member in a deploy build: register an inert stand-in.
             # Membership alone decides — a privileged (requires_env) node
@@ -360,6 +369,12 @@ class NodeCfg:
                 graph._rename(node, name)
             elif derived is not None:
                 graph._rename(node, graph._unique_name(derived))
+            elif scope is not None:
+                # every build names an unnamed scope member after its class, so a cut at it
+                # keeps one key across processes
+                graph._rename(node, graph._unique_name(cls.__name__))
+            if scope is not None:
+                graph._add_stand_in_member(scope, node, cls)
             return node
         if getattr(cls, "requires_env", False):
             if env is None:
@@ -367,16 +382,30 @@ class NodeCfg:
                     f"{cls.__name__} requires env (scene/privileged node) — "
                     f"pass it as the first argument to make()"
                 )
+        elif env is not None:
+            raise GraphError(f"{cls.__name__} is deployable — it must not receive env")
+        if scope is not None and deploy is None:
+            # Training registers a stand-in scope's node unconstructed, keeping its wiring
+            # for the deployment view (StandIn).
+            node = InertNode()
+            graph._wire_shell(node, cls, env, wiring, refresh_on)
+        elif env is not None:
             node = cls(self, env, **wiring)
         else:
-            if env is not None:
-                raise GraphError(f"{cls.__name__} is deployable — it must not receive env")
             node = cls(self, **wiring)
         node.cfg = self  # plain attribute; harmless if __init__ already set it
         if name is not None:
             graph._rename(node, name)
         elif derived is not None:
             graph._rename(node, graph._unique_name(derived))
+        elif scope is not None and deploy is None:
+            # a shell is registered as an InertNode; a deploy build names the real node after
+            # its class, and membership matches on that name
+            graph._rename(node, graph._unique_name(cls.__name__))
+        if scope is not None:
+            graph._add_stand_in_member(scope, node, cls)
+            if deploy is None:
+                return node
         if refresh_on is not None:
             graph._add_refresh_edge(node, refresh_on)
         return node

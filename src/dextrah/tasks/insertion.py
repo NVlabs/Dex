@@ -38,7 +38,7 @@ from dex_tensors import engine
 from dex_tensors.engine import Tick
 
 from dextrah.assets.tree_paths import local_path
-from dextrah.nodes.camera_rig import resolve_camera_rig
+from dextrah.nodes.camera_rig import renders_rgb, resolve_camera_rig
 from dextrah.nodes.contact import (
     ENV_PREFIX,
     ContactBinaryNodeCfg,
@@ -240,6 +240,7 @@ class InsertionTask:
             renderer_type=scene_renderer_type(cfg),
             joint_rand_lower=cfg.joint_reset.lower,
             joint_rand_upper=cfg.joint_reset.upper,
+            ground_visible=not renders_rgb(cfg.cameras),
             objects_dir=None,  # the spec's USD is the object
             spawn_objects_per_env=cfg.objects.spawn_per_env,
             world_yaml_name=rig.world_yaml_name,

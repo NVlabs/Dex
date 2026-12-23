@@ -104,13 +104,22 @@ class QuadPenaltyNodeCfg(NodeCfg):
 
 
 class RewardAggregatorNode(ComputeNode):
-    """Single-arm total reward: Σ terms − Σ penalties."""
+    """Single-arm total reward: Σ terms − Σ penalties.
+
+    With ``non_finite`` (``NonFiniteStateNode``), an env whose world is non-finite is
+    paid 0: its terms are computed from that world and are not numbers."""
 
     def __init__(
-        self, cfg: RewardAggregatorNodeCfg, *, terms: list[Ref], penalties: list[Ref] | None = None
+        self,
+        cfg: RewardAggregatorNodeCfg,
+        *,
+        terms: list[Ref],
+        penalties: list[Ref] | None = None,
+        non_finite: Ref | None = None,
     ) -> None:
         self.terms = terms
         self.penalties = penalties
+        self.non_finite = non_finite
         self.total_reward = OutTensor()
 
     def compute(self) -> None:
@@ -119,6 +128,8 @@ class RewardAggregatorNode(ComputeNode):
             total = total + term
         for penalty in self.penalties or []:
             total = total - penalty
+        if self.non_finite is not None:
+            total = torch.where(self.non_finite, 0.0, total)
         self.total_reward = total
 
 

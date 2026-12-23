@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 # the success metric's mean, a Feedback onto the later-registered metric, so at reset
 # it reads the end-of-episode value (a Feedback holds by the engine's contract). A case
 # without a row fails loud.
+# the clutter lift's ADR also waits for a run of successes, a Feedback onto the streak
+CLUTTER_LIFT_HELD = (
+    HeldBinding("adr_stepper", "success_metric.mean_success"),
+    HeldBinding("adr_stepper", "success_streak.sustained"),
+)
 HELD_BINDINGS: dict[str, tuple[HeldBinding, ...]] = {
     "Dextrah-KukaAllegro-Cspace-Lift-Program": (
         HeldBinding("adr_stepper", "success_metric.mean_success"),
@@ -71,14 +76,16 @@ HELD_BINDINGS: dict[str, tuple[HeldBinding, ...]] = {
     "Dextrah-RizonSharpa-Lift-Distill-Program": (
         HeldBinding("adr_stepper", "success_metric.mean_success"),
     ),
-    "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program": (
-        HeldBinding("adr_stepper", "success_metric.mean_success"),
-    ),
     "Dextrah-RizonSharpa-Lift-Distill-LeftWrist-Program": (
         HeldBinding("adr_stepper", "success_metric.mean_success"),
     ),
     "Dextrah-Droid-Lift": (HeldBinding("adr_stepper", "success_metric.mean_success"),),
     "Dextrah-Droid-Lift-Distill": (HeldBinding("adr_stepper", "success_metric.mean_success"),),
+    "Dextrah-RizonSharpa-ClutterLift-Program": CLUTTER_LIFT_HELD,
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program": CLUTTER_LIFT_HELD,
+    "Dextrah-RizonSharpa-FixedCameraClutterLift-Program": CLUTTER_LIFT_HELD,
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": CLUTTER_LIFT_HELD,
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program": CLUTTER_LIFT_HELD,
     "Dextrah-KukaAllegro-Cspace-FMB-Program": (
         HeldBinding("adr_stepper", "success_metric.mean_success"),
     ),
@@ -165,6 +172,9 @@ LIFT_ONCE_PER_STEP = frozenset({"last_actions", "fabric", "dwell", "success_metr
 # the Droid lift also charges each env step's action change against the last one
 DROID_LIFT_ONCE_PER_STEP = LIFT_ONCE_PER_STEP | {"action_rate_penalty"}
 REPOSING_ONCE_PER_STEP = LIFT_ONCE_PER_STEP | {"goal"}
+# the clutter lift also counts each env step's successes in a row; its foveated task moves
+# the gaze once per env step
+CLUTTER_LIFT_ONCE_PER_STEP = LIFT_ONCE_PER_STEP | {"success_streak"}
 DECLARED_STEPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "Dextrah-KukaAllegro-Cspace-Lift-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
     "Dextrah-KukaAllegro-Pose-Lift-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
@@ -173,10 +183,26 @@ DECLARED_STEPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "Dextrah-KukaAllegro-Pose-Lift-Distill-Depth-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
     "Dextrah-RizonSharpa-Lift-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
     "Dextrah-RizonSharpa-Lift-Distill-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
-    "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
     "Dextrah-RizonSharpa-Lift-Distill-LeftWrist-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),
     "Dextrah-Droid-Lift": (LIFT_PER_SUBSTEP, DROID_LIFT_ONCE_PER_STEP),
     "Dextrah-Droid-Lift-Distill": (LIFT_PER_SUBSTEP, DROID_LIFT_ONCE_PER_STEP),
+    "Dextrah-RizonSharpa-ClutterLift-Program": (LIFT_PER_SUBSTEP, CLUTTER_LIFT_ONCE_PER_STEP),
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program": (
+        LIFT_PER_SUBSTEP,
+        CLUTTER_LIFT_ONCE_PER_STEP | {"gaze"},
+    ),
+    "Dextrah-RizonSharpa-FixedCameraClutterLift-Program": (
+        LIFT_PER_SUBSTEP,
+        CLUTTER_LIFT_ONCE_PER_STEP,
+    ),
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": (
+        LIFT_PER_SUBSTEP,
+        CLUTTER_LIFT_ONCE_PER_STEP | {"gaze"},
+    ),
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program": (
+        LIFT_PER_SUBSTEP,
+        CLUTTER_LIFT_ONCE_PER_STEP,
+    ),
     # the insertion family steps the lift's progressive nodes (its goal, keypoints and
     # contacts are idempotent: they re-derive from the sources each wave)
     "Dextrah-KukaAllegro-Cspace-FMB-Program": (LIFT_PER_SUBSTEP, LIFT_ONCE_PER_STEP),

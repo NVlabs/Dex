@@ -487,7 +487,9 @@ def lint_build_scope(trees: Trees) -> list[Violation]:
     never. A call to a name that constructs outside its own blocks
     is itself a construction site, so a helper reached from one block is still
     checked at every other call — while a builder that owns its block is free
-    to call."""
+    to call. A call on ``self`` / ``super()`` is no site by name: what it runs
+    is checked where it is defined, and its class where it is constructed, so
+    a node whose ``__init__`` calls its base's is not read as building one."""
     callables = Callables.of(trees)
     in_block: dict[str, set[int]] = {path: set() for path in trees}
     seeds: list[ast.Call] = []
@@ -523,7 +525,10 @@ def lint_build_scope(trees: Trees) -> list[Violation]:
             ):
                 continue
             what = _is_node_construction(node)
-            if what is None and _called_name(node) in constructors:
+            by_name = not (
+                isinstance(node.func, ast.Attribute) and _is_self_or_super(node.func.value)
+            )
+            if what is None and by_name and _called_name(node) in constructors:
                 what = f"{_called_name(node)}() (it constructs)"
             if what is not None:
                 hits.append((symbol, node.lineno, f"{what} outside every build block"))
@@ -1532,6 +1537,38 @@ def test_build_scope_builds_a_class_handed_to_a_block_owner_in_its_block() -> No
     # and of its bases is in scope; a class no block constructs is not
     found = lint_build_scope({FAMILY_MODULE: ast.parse(HANDED_SOURCE)})
     assert {v.key for v in found} == {f"{FAMILY_MODULE}:Stray.__init__"}
+
+
+SUPER_SOURCE = """
+class SourceNode:
+    def __init__(self, cfg, env):
+        self.env = env
+
+
+class ClutterSourceNode(SourceNode):
+    def __init__(self, cfg, env, object_source):
+        super().__init__(cfg, env)
+        self.object_source = object_source
+
+
+class StrayTask(Task):
+    def __init__(self, env):
+        super().__init__(env)
+
+
+STRAY = StrayTask(None)
+"""
+
+
+def test_build_scope_reads_a_call_on_super_through_its_class() -> None:
+    # Task.__init__ constructs, so ``__init__`` is a constructing name. A node's
+    # super().__init__() builds no node; a task's does, and is caught where the
+    # task is constructed outside a block
+    found = lint_build_scope({FAMILY_MODULE: ast.parse(HANDED_SOURCE + SUPER_SOURCE)})
+    assert {(v.key, v.message) for v in found} == {
+        (f"{FAMILY_MODULE}:Stray.__init__", "make() outside every build block"),
+        (f"{FAMILY_MODULE}:{MODULE}", "StrayTask() (it constructs) outside every build block"),
+    }
 
 
 def test_string_lookup_exempts_contract_module() -> None:

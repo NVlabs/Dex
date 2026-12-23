@@ -14,11 +14,12 @@ capture can record:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 import torch
 
 if TYPE_CHECKING:
+    from dex_rl.models.policies.composed import ComposedPolicy
     from dex_rl.utils.policy_player import PolicyOutput
 
 
@@ -58,8 +59,11 @@ class DeploymentPolicyDriver(Protocol):
 
 
 class _TensorSpec(Protocol):
-    shape: tuple[int, ...]
-    dtype: str
+    @property
+    def shape(self) -> tuple[int, ...]: ...
+
+    @property
+    def dtype(self) -> str: ...
 
 
 def _validate_dex_rl_policy_observations(
@@ -103,7 +107,10 @@ class DexRLPolicyDriver:
         policy_cfg: dict,
         checkpoint_path: str,
         device: str,
+        *,
+        env_stated: Mapping[str, int],
     ) -> None:
+        from dex_rl.core.rollout_policy import check_env_stated
         from dex_rl.utils.policy_player import PolicyPlayer
 
         self._player = PolicyPlayer(
@@ -112,7 +119,21 @@ class DexRLPolicyDriver:
             device=device,
             num_envs=1,
         )
-        self._player.policy.eval()
+        policy = cast("ComposedPolicy", self._player.policy)
+        policy.eval()
+        expected = policy.env_stated_values()
+        unused = env_stated.keys() - expected.keys()
+        if unused:
+            raise ValueError(f"commanded statements {sorted(unused)} have no policy identity")
+        check_env_stated(
+            expected,
+            {
+                "aux_info": {
+                    key: torch.tensor([[value]], dtype=torch.int64)
+                    for key, value in env_stated.items()
+                }
+            },
+        )
         self._packing = None
         if policy_cfg.get("pack_policy_obs", False):
             from dex_rl.utils.obs_config import ObsConfig
@@ -123,7 +144,7 @@ class DexRLPolicyDriver:
         policy_obs_template = self._inputs(policy_obs_template)
         _validate_dex_rl_policy_observations(
             policy_obs_template,
-            self._player.policy.obs_specs,
+            policy.obs_specs,
         )
         self._action_chunk_size = self._player.runtime.action_chunk_size
         self._action = torch.zeros(1, action_dim, device=device)

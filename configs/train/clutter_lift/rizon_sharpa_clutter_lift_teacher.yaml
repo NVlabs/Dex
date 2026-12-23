@@ -1,0 +1,17 @@
+# Rizon4s-Sharpa lift from clutter, PPO state teacher on the program path via dex_rl: pick
+# the target among five reviewed objects and hold it above the table, from every object's
+# state. The agent yaml carries every training value; the env defaults are the task's.
+#
+# Local sanity run:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 --recipe_yaml configs/train/clutter_lift/rizon_sharpa_clutter_lift_teacher.yaml
+assets:
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-ClutterLift-Program
+config_path: src/dextrah/envs/rizon_sharpa/clutter_lift/agents/dex_rl_ppo_cfg.yaml
+num_envs: 3072
+seed: 42
+wandb_project: ???
+experiment_name: rs_clutter_lift_program_teacher
+hydra_args: {}

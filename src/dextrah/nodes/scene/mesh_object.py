@@ -434,12 +434,12 @@ class NewtonMeshObject(AuthoredBeforeClone, IsaacMeshObject):
             case AuthoredMeshHull():
                 pass  # Newton's importer builds the hull itself; nothing else is authored
             case ConvexParts():
-                from isaaclab_newton.physics import NewtonManager
+                from isaaclab.sim import SimulationContext
 
                 from dextrah.newton.convex_parts import check_convex_parts
 
                 check_convex_parts(
-                    NewtonManager.get_model(),
+                    SimulationContext.instance().backend_manager.backend.model,
                     list(hull_masses),
                     collider,
                     list(hull_masses.values()),
@@ -500,8 +500,12 @@ class MeshObjectSourceNode(IdempotentPrivilegedNode):
       continuous per-env object scale. Scale must be baked at spawn because
       it changes collision geometry (and mass, where the asset leaves mass
       to density) — a rigid body cannot be post-clone-rescaled the way a
-      pose can. Not with the newton_warp
-      renderer (no per-env texture binding). The backend picks the side of
+      pose can. Under the newton_warp renderer the prims keep their asset's
+      materials (the clone plan's prototypes get a texture at authoring); the
+      visual randomization writes each world's object texture at reset
+      either way. A rendered Newton model imports the visual shapes and its
+      ``ArticulationView`` refuses worlds that differ in shape count, so
+      the objects of such a run share one visual-mesh count. The backend picks the side of
       the clone: PhysX authors the prims after cloning, outside the plan;
       Newton before it, each env's prim the prototype of its own world
       (``AuthoredBeforeClone``), since its model is built from the plan.
@@ -728,7 +732,7 @@ class MeshObjectSourceNode(IdempotentPrivilegedNode):
         return base_quats, keypoints
 
     def _ensure_env_wrapper_xform(self) -> None:
-        ensure_env_object_xforms(self.env.num_envs)
+        ensure_env_object_xforms(self.env.num_envs, "object")
 
     def _setup_scene_clone_plan(self) -> None:
         """Author one prototype per unique object, then replicate via the plan.
@@ -740,7 +744,6 @@ class MeshObjectSourceNode(IdempotentPrivilegedNode):
         """
         import isaaclab.sim as sim_utils
         from isaaclab.assets import RigidObject, RigidObjectCfg
-        from isaaclab.utils import has_kit
 
         env = self.env
         num_envs = env.num_envs
@@ -760,7 +763,7 @@ class MeshObjectSourceNode(IdempotentPrivilegedNode):
             raise ValueError(
                 "Heterogeneous per-env object scale requires the "
                 "fully-heterogeneous spawn mode: set "
-                "env.objects.spawn_per_env=True (RTX-only). The default "
+                "env.objects.spawn_per_env=True. The default "
                 "ClonePlan path supports only limited heterogeneity (per-env "
                 "object selection), not per-env scale."
             )
@@ -827,12 +830,6 @@ class MeshObjectSourceNode(IdempotentPrivilegedNode):
             proto_masses.append(self._backend.finish_spawn(spawn_path, self._newton_collider))
             if self.cfg.usd_subprim_path:
                 disable_articulation_roots(sim_utils.get_current_stage().GetPrimAtPath(spawn_path))
-            # IsaacLab's UsdFile spawner skips the override without Kit;
-            # its material authoring and binding APIs work directly on USD.
-            if visual_material is not None and not has_kit():
-                material_path = f"{spawn_path}/{spawn_cfg.visual_material_path}"
-                visual_material.func(material_path, visual_material)
-                sim_utils.bind_visual_material(spawn_path, material_path)
             self._proto_spawn_paths.append(spawn_path)
 
             if renderer_type == "newton_warp" and object_textures:
@@ -1510,7 +1507,7 @@ class MeshObjectSourceNodeCfg(NodeCfg):
     # collider the asset authors.
     newton_collider: NewtonCollider
     # The env's renderer (renderer_cfg.renderer_type, scene_renderer_type); None = a
-    # headless build. newton_warp refuses the per-env spawn and the sub-prim spawn.
+    # headless build. newton_warp refuses the sub-prim spawn.
     renderer_type: str | None = None
     # One prim of usd_path spawned alone, an absolute path such as "/World/Male";
     # "" = the whole file. Clone-plan path, RTX only.
@@ -1620,12 +1617,6 @@ class MeshObjectSourceNodeCfg(NodeCfg):
                 f"{name}.newton_collider={self.newton_collider!r} needs the whole usd_path "
                 f"spawned; received usd_path={self.usd_path!r}, "
                 f"usd_subprim_path={self.usd_subprim_path!r}"
-            )
-        if self.spawn_objects_per_env and self.renderer_type == "newton_warp":
-            raise ValueError(
-                "spawn_objects_per_env=True is incompatible with the newton_warp renderer: "
-                "per-env object texture binding is not supported. Render per-env objects with isaac_rtx "
-                "or ovrtx"
             )
         if self.usd_subprim_path:
             # The sub-prim spawn exists on the clone-plan path only: the per-env path

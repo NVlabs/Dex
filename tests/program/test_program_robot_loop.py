@@ -73,7 +73,7 @@ from dextrah.envs.rizon_sharpa.lift.program_env_cfg import RS_WRIST_CAMERA
 from dextrah.nodes.fabric import FabricNode
 from dextrah.nodes.keypoint import ObjectRot6dNodeCfg
 from dextrah.program import registry
-from dextrah.program.contract import PORT, PROCESS, SOURCE
+from dextrah.program.contract import NODE, PORT, PROCESS, SOURCE
 from dextrah.program.obs_layout import ObsLayout, ObsPart, RoleObs, observation_catalog
 from dextrah.robots.rizon_sharpa.cell import RIZON_SHARPA_CELL
 from dextrah.tasks import insertion as insertion_task
@@ -798,6 +798,49 @@ def test_action_chunks_keep_one_fabric_step_per_control_and_lazy_policy_inputs(
         ((_, selected),) = tick.payloads(event)
         ((stepped,),) = tick.payloads("pre_physics_step")
         torch.testing.assert_close(stepped, selected)
+
+
+def test_a_control_on_a_cached_action_resolves_no_policy_observation(
+    ka_head: Head,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The policy's inputs are outputs of its process, and only a decision reads them: what
+    computes one (an image encoder, on a camera task) must not run on the controls between."""
+    rig = _rig(ka_head, tmp_path, monkeypatch, action_chunk_size=3)
+    host, graph = rig.host, rig.host.program.graph
+    channels = {graph.ref_key(ref) for ref in host.program.observation_refs()["policy"].values()}
+    outputs = {
+        port: key
+        for process in ROBOT_PROCESSES
+        for port, key in rig.plan["processes"][process]["outputs"].items()
+    }
+    observed = [port for port, key in outputs.items() if key in channels]
+    host.set_mode(SOURCE.POLICY)
+    after: list[dict[str, torch.Tensor]] = []
+    targets: list[torch.Tensor] = []
+    for tick in range(6):
+        _stage_inputs(rig, 0.1 * (tick + 1))
+        host.tick()
+        after.append({port: host.output(port).clone() for port in observed})
+        targets.append(host.joint_targets()[0].clone())
+
+    # The joints move before every tick. A policy input that follows them is as its decision
+    # (ticks 0 and 3) left it after the two controls that reuse the decision's action ...
+    held = [
+        port
+        for port in observed
+        if not torch.equal(after[0][port], after[3][port])
+        and all(
+            torch.equal(after[decision + offset][port], after[decision][port])
+            for decision in (0, 3)
+            for offset in (1, 2)
+        )
+    ]
+    assert held, observed
+    # ... while the joint targets, which every control must resolve, move on each of them.
+    for earlier, later in zip(targets, targets[1:], strict=False):
+        assert not torch.equal(earlier, later)
 
 
 def test_action_chunk_restarts_after_reset_or_policy_mode_entry(
@@ -3311,6 +3354,54 @@ def test_real_loader_builds_the_host_on_a_camera_free_plan(
             push.close()
         for feed in feeds:
             feed.close()
+
+
+@pytest.mark.parametrize("chunk_size", [1, 4])
+def test_a_foveated_host_encodes_once_per_decision_and_samples_in_every_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chunk_size: int
+) -> None:
+    """The production host on the foveated plan, through its policy, cortex and home ticks: a
+    decision samples the newest lens frame once and runs the frozen encoder once on it (its
+    action moves the gaze, and the image the network read stands); a control that reuses the
+    decision's action samples nothing, as training observes only at decisions; every operator
+    tick samples the newest frame once, so the camera page follows the frames outside the
+    policy too, where the encoder never runs."""
+    from dextrah.deployment.program.host import HOME
+
+    pytest.importorskip("fovi")
+    head = _deploy_head(
+        next(case.id for case in DEPLOY_CASES if "Foveated" in case.id), monkeypatch
+    )
+    rig = _rig(head, tmp_path, monkeypatch, action_chunk_size=chunk_size)
+    host, graph = rig.host, rig.host.program.graph
+    runs: list[str] = []
+    for name in (NODE.RETINA_SAMPLER, NODE.FROZEN_VISION_ENCODER):
+        node = graph.nodes[name]
+
+        def counted(_name: str = name, _compute: Any = node.compute) -> None:
+            runs.append(_name)
+            _compute()
+
+        monkeypatch.setattr(node, "compute", counted)
+    (stand_in,) = graph.stand_ins()
+    assert {SOURCE.POLICY, SOURCE.CORTEX, HOME} <= set(host.modes)
+    tick = 0
+    for mode in (SOURCE.POLICY, SOURCE.CORTEX, HOME, SOURCE.POLICY):
+        host.set_mode(mode)
+        for index in range(chunk_size + 1):
+            tick += 1
+            _stage_inputs(rig, 0.1 * tick)
+            before = graph.buffer(stand_in.substitute_key).clone()
+            runs.clear()
+            host.tick()
+            sampled = not torch.equal(before, graph.buffer(stand_in.substitute_key))
+            decision = mode == SOURCE.POLICY and index % chunk_size == 0
+            control = mode == SOURCE.POLICY and not decision
+            expected = [] if control else [NODE.RETINA_SAMPLER]
+            if decision:
+                expected.append(NODE.FROZEN_VISION_ENCODER)
+            # each tick stages a new lens frame: a sampling tick's sample is of it
+            assert (sorted(runs), sampled) == (sorted(expected), not control), (mode, index)
 
 
 def test_refuse_a_tactile_record_other_than_the_running_tasks(

@@ -24,7 +24,7 @@ from dextrah.envs.renderer_cfg import DextrahRendererCfg
 from dextrah.envs.rizon_sharpa.common import RS_LEFT_CAMERA, RS_RIGHT_ON_LEFT_CAMERA
 from dextrah.envs.rizon_sharpa.lift.program_env_cfg import RS_WRIST_CAMERA
 from dextrah.fabric.world import CameraCollisionSpecs
-from dextrah.geometry.transforms import transform_from_pose_xyzw
+from dextrah.geometry.transforms import base_to_env_pose_xyzw, transform_from_pose_xyzw
 from dextrah.nodes import camera_rig
 from dextrah.nodes.camera_rig import (
     CameraStreamCfg,
@@ -42,13 +42,16 @@ from dextrah.nodes.scene.camera import (
     CameraSourceNode,
     CameraSourceNodeCfg,
     camera_transform_name,
+    jittered_mount_poses,
 )
 from dextrah.physics.backend import PhysicsBackend
 from dextrah.program.bases import Info
 from dextrah.program.contract import camera_node
 from dextrah.robots.base import RobotProfileCfg
+from dextrah.robots.cell import FixedCameraCfg
 from dextrah.robots.rizon_sharpa.cell import RIZON_SHARPA_CELL
 from dextrah.sensors.camera import PinholeLens
+from dextrah.sensors.camera_params import fixed_camera_params
 from dextrah.tasks.vision import Vision
 
 PROFILE = RIZON_SHARPA_CELL.profile_cfg.name
@@ -67,6 +70,29 @@ def test_camera_stream_refuses_implicit_mask() -> None:
     }
     with pytest.raises(ValueError, match="CameraStreamCfg.mask"):
         CameraStreamCfg(**values)
+
+
+@pytest.mark.parametrize(
+    ("stream", "parent"),
+    [
+        pytest.param(RS_WRIST_CAMERA, "RobotLinkCameraParentCfg", id="link-parent"),
+        pytest.param(RS_RIGHT_ON_LEFT_CAMERA, "CameraStreamParentCfg", id="stream-parent"),
+    ],
+)
+def test_an_env_fixed_axes_stream_is_base_parented(stream: CameraStreamCfg, parent: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"CameraStreamCfg.mount_jitter 'env_fixed_axes' jitters a camera fixed in the "
+        rf"robot base frame; this stream's parent is a {parent}",
+    ):
+        stream.replace(mount_jitter="env_fixed_axes")
+
+
+def test_camera_stream_refuses_an_unknown_mount_jitter() -> None:
+    with pytest.raises(
+        ValueError, match=r"CameraStreamCfg.mount_jitter 'env_fixed_axis' not recognized"
+    ):
+        RS_LEFT_CAMERA.replace(mount_jitter="env_fixed_axis")
 
 
 def test_camera_stream_requires_a_mask_variant() -> None:
@@ -443,6 +469,12 @@ def _rig_refusals() -> list:
             r"camera stream 'left': parent 'wrist' is not world-parented",
             id="camera-on-mounted-camera",
         ),
+        pytest.param(
+            {"left": left.replace(mount_jitter="env_fixed_axes"), "right": right},
+            r"camera stream 'right': parent 'left' draws an 'env_fixed_axes' mount, which keeps "
+            r"no world pose for a camera to compose on",
+            id="camera-on-env-fixed-axes-camera",
+        ),
     ]
 
 
@@ -565,7 +597,7 @@ def test_a_duplicate_camera_name_is_refused_at_construction() -> None:
 
 
 # One camera's node fields at the RS left eye's values, a 2x2 frame.
-NODE_FIELDS = dict(
+NODE_FIELDS: dict[str, Any] = dict(
     name="left",
     parent_link=None,
     pos=(0.0, 0.0, 0.0),
@@ -583,6 +615,7 @@ NODE_FIELDS = dict(
     flip="none",
     rand_rot_range_deg=0.0,
     rand_pos_range_m=0.0,
+    mount_jitter="parent_euler",
     renderer_cfg=None,
 )
 K = ((100.0, 0.0, 1.0), (0.0, 100.0, 1.0), (0.0, 0.0, 1.0))
@@ -611,6 +644,15 @@ K = ((100.0, 0.0, 1.0), (0.0, 100.0, 1.0), (0.0, 0.0, 1.0))
         pytest.param({"flip": "mirror"}, r"flip 'mirror' not recognized", id="unknown-flip"),
         pytest.param({"data_types": ()}, r"data_types must be non-empty", id="no-modality"),
         pytest.param({"name": ""}, r"name must be a non-empty str", id="no-name"),
+        pytest.param(
+            {"mount_jitter": "euler"}, r"mount_jitter 'euler' not recognized", id="unknown-jitter"
+        ),
+        pytest.param(
+            {"parent_link": "mount", "mount_jitter": "env_fixed_axes"},
+            r"mount_jitter 'env_fixed_axes' jitters a camera fixed in the robot base frame; "
+            r"this camera rides the link 'mount'",
+            id="env-fixed-axes-on-a-link",
+        ),
     ],
 )
 def test_node_cfg_refusals(override: dict, match: str) -> None:
@@ -640,7 +682,8 @@ def test_headless_camera_refuses_sensor_setup() -> None:
 
 def test_node_parent_refusals() -> None:
     """The node checks its parent against its kind: a link camera rides the articulation, a
-    camera parent is world-parented, nothing else is a parent."""
+    camera parent is world-parented and draws its mount in its parent's frame, nothing else is
+    a parent; an ``env_fixed_axes`` mount is the robot base frame's only."""
     env = _env()
     with build("parents", info=Info(N, "cpu")):
         tick = Tick()
@@ -669,6 +712,25 @@ def test_node_parent_refusals() -> None:
         ):
             CameraSourceNodeCfg(**{**NODE_FIELDS, "name": "fourth"}).make(
                 env, parent=SimpleNamespace(), refresh_on=tick.tick
+            )
+        with pytest.raises(
+            ValueError,
+            match=r"camera 'fifth': mount_jitter 'env_fixed_axes' jitters a camera fixed in the "
+            r"robot base frame",
+        ):
+            CameraSourceNodeCfg(
+                **{**NODE_FIELDS, "name": "fifth", "mount_jitter": "env_fixed_axes"}
+            ).make(env, parent=left, refresh_on=tick.tick)
+        fixed_axes = CameraSourceNodeCfg(
+            **{**NODE_FIELDS, "name": "sixth", "mount_jitter": "env_fixed_axes"}
+        ).make(env, parent=None, refresh_on=tick.tick)
+        with pytest.raises(
+            ValueError,
+            match=r"camera 'seventh' is parented to camera 'sixth', whose 'env_fixed_axes' "
+            r"mount keeps no world pose",
+        ):
+            CameraSourceNodeCfg(**{**NODE_FIELDS, "name": "seventh"}).make(
+                env, parent=fixed_axes, refresh_on=tick.tick
             )
 
 
@@ -741,7 +803,7 @@ def test_camera_pose_refresh_reaches_the_sensor(renderer_type: str, mounted_refr
     renderers = DextrahRendererCfg()
     renderer_cfg = {
         "isaac_rtx": renderers.default,
-        "newton_warp": renderers.newton_renderer,
+        "newton_warp": renderers.newton_warp,
         "ovrtx": renderers.ovrtx,
     }[renderer_type]
     sim = _CameraSim()
@@ -978,6 +1040,56 @@ def test_a_translated_rotated_base_carries_both_eyes(jitter: bool) -> None:
         else:
             np.testing.assert_allclose(left, expected["left"], rtol=0, atol=1e-5)
             np.testing.assert_allclose(right, expected["right"], rtol=0, atol=1e-5)
+
+
+def test_an_env_fixed_axes_mount_lands_on_the_foveated_training_draw() -> None:
+    """On a base moved and turned off the identity, an ``env_fixed_axes`` reset of
+    non-contiguous ids writes the sensor exactly the pose the foveated training camera draws
+    for the same random numbers: ``jittered_mount_poses`` about the cell mount's env-local
+    pose (composed in float64 on the base, then float32) at each env's origin. The published
+    transform is that pose env-local; unreset rows keep theirs."""
+    base_pos = (0.4, -0.3, 0.9)
+    base_quat = tuple(R.from_euler("xyz", (10.0, -5.0, 30.0), degrees=True).as_quat())
+    profile = RIZON_SHARPA_CELL.profile_cfg.replace(
+        robot_base_pos=base_pos, robot_base_rot=base_quat
+    )
+    origins = torch.arange(N * 3, dtype=torch.float32).reshape(N, 3) * 2.5
+    stream = RS_LEFT_CAMERA.replace(mount_jitter="env_fixed_axes")
+    camera = RIZON_SHARPA_CELL.cameras[stream.camera]
+    assert isinstance(camera, FixedCameraCfg)
+    graph, nodes, sensors = _make_with_sensors(_env(origins, profile), {"left": stream})
+    graph.reset(None)
+    transform = nodes["left"].camera_left_transform
+    before = transform.clone()
+
+    ids = torch.tensor([1, 3])
+    torch.manual_seed(7)
+    graph.reset(ids)
+
+    record = fixed_camera_params(camera)
+    position, quat_xyzw = base_to_env_pose_xyzw(
+        torch.tensor(record.pos, dtype=torch.float64),
+        torch.tensor(record.quat_xyzw, dtype=torch.float64),
+        torch.tensor(base_pos, dtype=torch.float64),
+        torch.tensor(base_quat, dtype=torch.float64),
+    )
+    torch.manual_seed(7)
+    expected_pos, expected_quat = jittered_mount_poses(
+        (origins + position.to(torch.float32))[ids],
+        quat_xyzw.to(torch.float32),
+        stream.rand_pos_range_m,
+        stream.rand_rot_range_deg,
+    )
+    written = sensors["left"].world_poses[-1]
+    torch.testing.assert_close(written["env_ids"], ids, rtol=0, atol=0)
+    torch.testing.assert_close(written["positions"], expected_pos, rtol=0, atol=0)
+    torch.testing.assert_close(written["orientations"], expected_quat, rtol=0, atol=0)
+    torch.testing.assert_close(transform[ids, :3], expected_pos - origins[ids], rtol=0, atol=0)
+    torch.testing.assert_close(transform[ids, 3:], expected_quat, rtol=0, atol=0)
+    torch.testing.assert_close(transform[[0, 2]], before[[0, 2]], rtol=0, atol=0)
+    assert not torch.allclose(transform[ids], before[ids])
+    with pytest.raises(RuntimeError, match=r"camera 'left': no world pose"):
+        nodes["left"].world_pose
 
 
 def test_a_camera_on_a_randomized_parent_is_randomized_and_refuses_adopt() -> None:

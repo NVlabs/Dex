@@ -76,6 +76,7 @@ about 490Gi. The FMB student request therefore needs a 4-GPU node.
 | Insertion post-training (BC then PPO) | 4 | 480Gi | One job runs both stages |
 | FMB student | 4 | 800Gi | Use 4-GPU nodes |
 | Newton twins | Same as PhysX, except 4 per policy for PBT | Not measured | Start with the PhysX twin's request or the 4-GPU rows |
+| Clutter lift teacher and camera policies | Not measured | Not measured | Each recipe header states its envs per GPU |
 
 Recipe names and teacher inputs are listed in [Release recipes](../../README.md#release-recipes).
 The [Newton twins](reference-physics.md#newton-twins) use `physics: newton_mjwarp`

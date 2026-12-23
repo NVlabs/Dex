@@ -12,12 +12,14 @@ lists each one.
 ## Install
 
 The README's [Installation](../../README.md#installation) is the procedure:
-choose a local `uv` environment with Isaac Sim and Isaac Lab v3.0.0, or Isaac Lab's
+choose a local `uv` environment with Isaac Sim and Isaac Lab v3.1.0, or Isaac Lab's
 public container image. Both routes continue with fabrics-sim, DexRL and
 Dex from their release branches in one editable install, then this checkout's
-Warp patch (`scripts/apply_isaac_patches.sh`), the Isaac Sim
-EULA and the W&B login. The local checkout uses the `v3.0.0` tag; its full commit
+Newton patch (`scripts/apply_isaac_patches.sh`), the Isaac Sim
+EULA and the W&B login. The local checkout uses the `v3.1.0` tag; its full commit
 identity and the container digest are recorded in [`deps.toml`](../../deps.toml).
+The local route syncs Isaac Lab's lock into the venv, which installs its dependencies,
+PyTorch among them.
 
 Use the activated environment's `python`, not Isaac Lab's `uv run`: that command
 re-syncs Lab's lock over packages installed afterwards. The repositories and the
@@ -35,16 +37,23 @@ the disposable container are lost when it exits.
 
 Export `OMNI_KIT_ACCEPT_EULA=YES` before a run or GPU test; otherwise Kit asks on stdin.
 
-The patch script checks the Warp version it was written for before patching,
+The patch script checks the Newton version it was written for before patching,
 skips the patch when already applied and refuses an incompatible source. An
-install that replaces Warp drops the patch, so run the script again after one.
+install that replaces Newton drops the patch, so run the script again after one.
+
+The pinned Warp already includes the tiled BVH stack fix. The Newton patch
+provides public texture snapshot and update APIs while preserving texture
+resources and buffer addresses between resets. Changes that require camera-query
+recapture are reported to the matching DexScale renderer bridge.
+The patch is attributed in `patches/LICENSE-Newton` (Copyright 2026 The Newton
+Developers, Apache-2.0).
 
 ## Add DexScale
 
 To train Dex tasks on DexScale's elastic host, install DexScale into the same
 environment after Dex's patch, applying its stage-reuse patch first (the
 README's [Optional](../../README.md#optional) section). In the container, use
-`"$ISAACLAB_PATH"` instead of `../IsaacLab`. That patch enables persistent stage reuse; like
+the image's Isaac Lab checkout instead of `../IsaacLab`. That patch enables persistent stage reuse; like
 Dex's, it skips patches already applied and refuses an incompatible source.
 Stage reuse and texture randomization under captured Newton camera rendering
 need it too (see
@@ -77,5 +86,14 @@ read):
 ```bash
 PYTHONPATH=src:. python -m pytest tests/ -m "not gpu" -x -q
 ```
+
+Tests that read published assets declare `@pytest.mark.asset_trees("tree_name", ...)`.
+They fetch only those trees from the pins in `tests/asset_trees.yaml`, then bind them
+before the test. Unit tests also load fabrics-sim's library trees; mocked entry-point
+tests use explicit stand-ins, never substitute assets for real simulator probes.
+`pytest tests/ -m "not gpu and not asset_trees" --ignore-glob='*_integration.py'`
+excludes the additional published-tree and simulator tests; the library trees are still
+required. Run one file or test by its path, for example
+`PYTHONPATH=src:. python -m pytest tests/program/test_action_mapping_hand_absolute.py -x -v`.
 
 Continue with the [quickstart](quickstart.md).

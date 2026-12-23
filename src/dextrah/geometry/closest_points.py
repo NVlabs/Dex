@@ -68,16 +68,16 @@ def query_closest_points(
         kernel=closest_distances_to_objects,
         dim=[batch_size, num_pts, num_objs],
         inputs=[
-            wp.torch.from_torch(query_points, dtype=wp.vec3),
-            wp.torch.from_torch(object_mesh_ids, dtype=wp.uint64),
-            wp.torch.from_torch(object_transforms_xyzw, dtype=wp.transform),
-            wp.torch.from_torch(include_obj_in_min_indicators),
+            wp.from_torch(query_points, dtype=wp.vec3),
+            wp.from_torch(object_mesh_ids, dtype=wp.uint64),
+            wp.from_torch(object_transforms_xyzw, dtype=wp.transform),
+            wp.from_torch(include_obj_in_min_indicators),
             max_depth,
         ],
         outputs=[
-            wp.torch.from_torch(closest_points, dtype=wp.vec3),
-            wp.torch.from_torch(signed_distances),
-            wp.torch.from_torch(min_distances),
+            wp.from_torch(closest_points, dtype=wp.vec3),
+            wp.from_torch(signed_distances),
+            wp.from_torch(min_distances),
         ],
         device=device,
     )
@@ -260,13 +260,13 @@ def query_min_distances(
         kernel=min_distances_to_objects,
         dim=[batch_size, num_pts, num_objs],
         inputs=[
-            wp.torch.from_torch(query_points.contiguous(), dtype=wp.vec3),
-            wp.torch.from_torch(object_mesh_ids.contiguous(), dtype=wp.uint64),
-            wp.torch.from_torch(object_transforms_xyzw.contiguous(), dtype=wp.transform),
-            wp.torch.from_torch(object_scales.contiguous(), dtype=wp.float32),
+            wp.from_torch(query_points.contiguous(), dtype=wp.vec3),
+            wp.from_torch(object_mesh_ids.contiguous(), dtype=wp.uint64),
+            wp.from_torch(object_transforms_xyzw.contiguous(), dtype=wp.transform),
+            wp.from_torch(object_scales.contiguous(), dtype=wp.float32),
             max_depth,
         ],
-        outputs=[wp.torch.from_torch(signed_distances), wp.torch.from_torch(min_distances)],
+        outputs=[wp.from_torch(signed_distances), wp.from_torch(min_distances)],
         device=device,
     )
     return min_distances, signed_distances

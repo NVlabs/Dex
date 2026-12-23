@@ -5,17 +5,21 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import os
 import signal
+import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, TextIO
 from unittest.mock import patch
 
+import isaaclab.app
 import numpy as np
 import pytest
 import torch
@@ -23,7 +27,7 @@ import torch
 from dextrah.deployment.checkpoint_metadata import CheckpointMetadata
 from dextrah.deployment.program import sim_worker
 from dextrah.deployment.program.episodes import EpisodeSuccessCounter, success_key
-from dextrah.deployment.program.ports import input_specs, output_specs
+from dextrah.deployment.program.ports import PortSpec, input_specs, output_specs
 from dextrah.deployment.sim_shm import (
     ShmClient,
     SimCameraSharedMemory,
@@ -31,6 +35,9 @@ from dextrah.deployment.sim_shm import (
     robot_type_for_profile,
 )
 from dextrah.deployment.utils import parse_zmq_frame
+from dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg import (
+    DextrahRizonSharpaInstructedClutterLiftProgramEnvCfg,
+)
 from dextrah.nodes.scene.adr_stepper import ADRStepperNode
 from dextrah.program.contract import NODE, OBJECT_POSE_KEYS, PORT, PROCESS, ADRHandle
 from tests.conftest import stand_in_run_tree_pins, write_pinned_run
@@ -186,6 +193,24 @@ class FakeCamera:
         self.events.append(f"close {self.port}")
 
 
+@dataclass
+class FakeStream:
+    """A stream region: the plant's writes of a device stream."""
+
+    port: str
+    events: list[str]
+    values: list[np.ndarray] = field(default_factory=list)
+    stamps: list[int] = field(default_factory=list)
+
+    def write(self, value: np.ndarray, stamp_ns: int) -> None:
+        self.events.append(self.port)
+        self.values.append(value.copy())
+        self.stamps.append(stamp_ns)
+
+    def close(self) -> None:
+        self.events.append(f"close {self.port}")
+
+
 def make_plant(
     head: Head,
     *,
@@ -194,17 +219,23 @@ def make_plant(
     lockstep: str = "step",
     events: list[str] | None = None,
     truth: sim_worker.ObjectTruth | None = None,
+    streams: dict[str, FakeStream] | None = None,
 ) -> tuple[sim_worker.ProgramSimPlant, FakeEnv, FakeRegion, dict[str, FakeCamera], list[str]]:
+    """A plant over fakes, booted; ``streams`` are the plan's regions when a test reads them,
+    and made here otherwise."""
     events = [] if events is None else events
     env = FakeEnv(head, events)
     width = env.target.numel()
     region = FakeRegion(events, np.linspace(-0.6, 0.3, width), np.full(width, 0.2))
     cameras = {port: FakeCamera(port, events) for port in env.ports.cameras}
+    if streams is None:
+        streams = {port: FakeStream(port, events) for port in env.ports.streams}
     plant = sim_worker.ProgramSimPlant(
         env,
         region,
         ports=env.ports,
         cameras=cameras,
+        streams=streams,
         tactile=None,
         truth=truth,
         control_decimation=decimation,
@@ -729,6 +760,65 @@ def test_camera_frames_precede_the_single_atomic_state_publication(ka_head: Head
     assert region.cpp_seq == len(region.writes) == 1
 
 
+# The gazed plan that streams no TacMap: ``make_plant`` hands its plant no TacMap socket.
+@pytest.fixture(
+    scope="module",
+    params=[case for case in DEPLOY_CASES if "Foveated" in case.id and "Tactile" not in case.id],
+    ids=lambda case: case.id,
+)
+def gazed_head(request: pytest.FixtureRequest) -> Head:
+    return _export(request.param)
+
+
+def test_foveated_plan_crosses_the_lens_frame_and_the_instruction(gazed_head: Head) -> None:
+    ports = sim_worker.plant_ports(gazed_head.plan)
+    assert set(ports.cameras) == {PORT.IMG_LEFT_RAW}
+    assert set(ports.streams) == set(ports.stream_specs) == {PORT.INSTRUCTION_INDEX}
+    assert ports.stream_specs[PORT.INSTRUCTION_INDEX].dtype == torch.int64
+    # The sim reads the policy's gaze as one more seeded input, which the plant never writes.
+    gaze = gazed_head.plan["processes"][PROCESS.POLICY]["outputs"][PORT.GAZE_ANGLES_DEG]
+    assert ports.seeds[gaze].shape == (1, 2)
+    assert gaze not in ports.joint_targets
+
+
+def test_plan_without_an_instruction_names_no_stream(ka_head: Head) -> None:
+    assert sim_worker.plant_ports(ka_head.plan).streams == {}
+
+
+def test_other_streams_publish_with_the_cameras_stamp_before_the_state(gazed_head: Head) -> None:
+    events: list[str] = []
+    ports = sim_worker.plant_ports(gazed_head.plan)
+    streams = {port: FakeStream(port, events) for port in ports.streams}
+    plant, env, _, _, _ = make_plant(gazed_head, decimation=1, events=events, streams=streams)
+    key = env.ports.streams[PORT.INSTRUCTION_INDEX]
+    env.values[key].fill_(7)
+    plant.step()
+    assert events == ["physics", *env.ports.cameras, *streams, "state"]
+    stream = streams[PORT.INSTRUCTION_INDEX]
+    np.testing.assert_array_equal(stream.values[-1], env.values[key].numpy())
+    assert stream.values[-1].dtype == np.int64
+    assert stream.stamps[-1] > 0
+
+
+def test_refuse_a_plant_without_the_plans_stream_region(gazed_head: Head) -> None:
+    env = FakeEnv(gazed_head, [])
+    region = FakeRegion([], np.zeros(env.target.numel()), np.zeros(env.target.numel()))
+    with pytest.raises(ValueError, match="stream regions"):
+        sim_worker.ProgramSimPlant(
+            env,
+            region,
+            ports=env.ports,
+            cameras={port: FakeCamera(port, []) for port in env.ports.cameras},
+            streams={},
+            tactile=None,
+            truth=None,
+            control_decimation=2,
+            lockstep="step",
+            stall_timeout_s=1,
+            success=env.success_key,
+        )
+
+
 @dataclass
 class FakeView:
     """A truth stream that logs when the plant drives it."""
@@ -1072,9 +1162,52 @@ def test_adr_start_plant_adapts_only_its_declared_fields(head: Head, tmp_path: P
         "deploy_build",
         "table_pose_override",
     }
-    assert {key: value for key, value in setup.cfg.to_dict().items() if key not in adapted} == {
-        key: value for key, value in run.cfg.to_dict().items() if key not in adapted
+    plant_cfg, run_cfg = setup.cfg.to_dict(), run.cfg.to_dict()
+    # The instructed clutter lifts re-derive their render interval from the decimation once
+    # the overrides are in, so their plants render on every physics step; every other cfg's
+    # plant keeps the run's interval.
+    run_interval = run_cfg["sim"].pop("render_interval")
+    plant_interval = plant_cfg["sim"].pop("render_interval")
+    if isinstance(run.cfg, DextrahRizonSharpaInstructedClutterLiftProgramEnvCfg):
+        assert (run_interval, plant_interval) == (run.cfg.decimation, setup.cfg.decimation)
+    else:
+        assert plant_interval == run_interval
+    assert {key: value for key, value in plant_cfg.items() if key not in adapted} == {
+        key: value for key, value in run_cfg.items() if key not in adapted
     }
+
+
+def test_plant_of_the_foveated_plan_sends_the_lens_frame_the_plan_states(
+    gazed_head: Head, tmp_path: Path
+) -> None:
+    """A plant's foveated camera sends its lens's whole frame, as a robot's does, and that is
+    the frame the run's plan states: the plant's ports are the plan's, and the plant's program
+    serves the run's declaration."""
+    from dextrah.deployment.checkpoint_metadata import plan_declaration_digest
+
+    plan, sidecar = artifacts(gazed_head, tmp_path, 3)
+    setup = setup_plant(gazed_head, plan, sidecar)
+    planned = sim_worker.plant_ports(gazed_head.plan)
+    assert planned.camera_specs[PORT.IMG_LEFT_RAW] == PortSpec((1, 1200, 1920, 3), torch.uint8)
+    assert setup.ports == planned
+
+    env = copy.copy(gazed_head.env)
+    env.cfg = setup.cfg
+    env.profile = setup.profile
+    env.num_envs = 1
+    env.episode_length_buf = torch.zeros(1, dtype=torch.long)
+    program = env.cfg.build_program(env)
+    assert (
+        plan_declaration_digest(program.graph, program.deployment_plan)
+        == gazed_head.plan["plan_digest"]
+    )
+
+
+def test_plant_of_a_plan_without_a_foveated_camera_keeps_the_plans_camera_specs(
+    ka_head: Head, tmp_path: Path
+) -> None:
+    plan, sidecar = artifacts(ka_head, tmp_path, 3)
+    assert setup_plant(ka_head, plan, sidecar).ports == sim_worker.plant_ports(ka_head.plan)
 
 
 def test_plant_states_the_adr_patience_in_physics_steps(ka_head: Head, tmp_path: Path) -> None:
@@ -1131,10 +1264,47 @@ def test_seed_builder_creates_the_declared_episodic_region(
             np.testing.assert_array_equal(q, fake.values[fake.ports.joints[0]].flatten())
             np.testing.assert_array_equal(qd, fake.values[fake.ports.joints[1]].flatten())
             assert (seq, reset, mask, wall) == (1, 0, 0, 0)
-            for port in setup.ports.cameras:
+            for port in (*setup.ports.cameras, *setup.ports.streams):
                 assert Path(f"/dev/shm/shm_{name}_{port}").exists()
+            # The robot's gaze stays in its own process: the plant makes it no region.
+            assert not Path(f"/dev/shm/shm_{name}_{PORT.GAZE_ANGLES_DEG}").exists()
         finally:
             client.close()
+    finally:
+        plant.close()
+
+
+def test_builder_takes_the_simulators_first_step_before_a_robot_can_read_its_clock(
+    ka_head: Head, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A simulator's first step can take seconds (Newton captures its solver's graph), which a
+    robot reading the region would see as a stalled clock. The builder takes that step before
+    the region exists, and the state it publishes is a reset's."""
+    plan, sidecar = artifacts(ka_head, tmp_path)
+    setup = setup_plant(ka_head, plan, sidecar)
+    events: list[str] = []
+    fake = FakeEnv(ka_head, events)
+    env = SimpleNamespace(program=ka_head.program, reset=lambda: events.append("reset"))
+
+    def region_factory(name: str, **kwargs: Any) -> SimRobotSharedMemory:
+        events.append("region")
+        return SimRobotSharedMemory(name, **kwargs)
+
+    monkeypatch.setattr(sim_worker, "_plant_env", lambda cfg, seeds: env)
+    monkeypatch.setattr(sim_worker, "_ProgramPlantEnv", lambda env, targets: fake)
+    monkeypatch.setattr(sim_worker, "SimRobotSharedMemory", region_factory)
+    plant = sim_worker.build_plant(
+        setup,
+        f"program_first_step_{uuid.uuid4().hex}",
+        "off",
+        truth=None,
+        bind_address="127.0.0.1",
+    )
+    try:
+        # "command" is the boot publish holding the post-reset joints as the target.
+        assert events == ["reset", "physics", "reset", "region", "command"]
+        # The step is the builder's: the plant has counted none.
+        assert plant.counts.steps == 0
     finally:
         plant.close()
 
@@ -1155,6 +1325,9 @@ def test_a_truth_that_fails_to_build_leaves_no_region(
         created.append(name)
 
     monkeypatch.setattr(sim_worker, "_plant_env", lambda cfg, seeds: env)
+    # The builder takes the env's first step before it builds a view.
+    fake = FakeEnv(ka_head, [])
+    monkeypatch.setattr(sim_worker, "_ProgramPlantEnv", lambda env, targets: fake)
     monkeypatch.setattr(sim_worker, "SimRobotSharedMemory", region)
     monkeypatch.setattr(sim_worker, "SimCameraSharedMemory", region)
     # the gate refuses a rate the worker's parser would have
@@ -1279,6 +1452,7 @@ def test_refuse_camera_port_without_a_region(ka_head: Head) -> None:
             region,
             ports=env.ports,
             cameras={},
+            streams={},
             tactile=None,
             truth=None,
             control_decimation=2,
@@ -1291,8 +1465,7 @@ def test_refuse_camera_port_without_a_region(ka_head: Head) -> None:
 
 
 class FakeApp:
-    """Kit's app: running until its window closes; close exits with the status ``main``
-    passes it, as Kit's fast shutdown does."""
+    """Kit's app: running until its window closes."""
 
     def __init__(self) -> None:
         self.running = True
@@ -1300,25 +1473,24 @@ class FakeApp:
     def is_running(self) -> bool:
         return self.running
 
-    def close(self, *, exit_code: int = 0) -> None:
-        raise SystemExit(exit_code)
+
+class FakeKit:
+    """Kit as the runtime starts it: closing it ends the process with the status it is given,
+    as Kit's fast shutdown does."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, exc_type: type[SystemExit], exc: SystemExit, traceback: None) -> None:
+        raise SystemExit(exc.code)
 
 
-def worker_main_without_kit(
-    head: Head, directory: Path, monkeypatch: pytest.MonkeyPatch, *extra: str
-) -> FakeApp:
-    """``main``'s argv for ``head``'s artifacts in ``directory``, past the returned Kit
-    stand-in."""
+def worker_argv(head: Head, directory: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
+    """``main``'s argv for ``head``'s artifacts in ``directory``."""
     plan, sidecar = artifacts(head, directory)
     checkpoint, policy_config = write_pinned_run(head.case.id, directory, stand_in_run_tree_pins)
     args = directory / "env_hydra_args.txt"
     args.write_text("")
-    app = FakeApp()
-    monkeypatch.setitem(
-        sys.modules,
-        "isaaclab.app",
-        SimpleNamespace(AppLauncher=lambda **kwargs: SimpleNamespace(app=app)),
-    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -1349,6 +1521,23 @@ def worker_main_without_kit(
             *extra,
         ],
     )
+
+
+def worker_main_without_kit(
+    head: Head, directory: Path, monkeypatch: pytest.MonkeyPatch, *extra: str
+) -> FakeApp:
+    """``main``'s argv for ``head``'s artifacts in ``directory``, in the process a Kit plant
+    restarts into, past the returned Kit stand-in."""
+    worker_argv(head, directory, monkeypatch, *extra)
+    app = FakeApp()
+    monkeypatch.setenv("DEXTRAH_RESOLVED_KIT_LAUNCH", json.dumps({"kit_visualizer": False}))
+    monkeypatch.setattr(isaaclab.app, "validate_launch", lambda cfg, args: ((), ("PhysX",)))
+    monkeypatch.setattr(
+        isaaclab.app,
+        "launch_simulation",
+        lambda cfg, args: FakeKit() if cfg is None else nullcontext(),
+    )
+    monkeypatch.setattr(sim_worker, "kit_app", lambda: app)
     return app
 
 
@@ -1393,7 +1582,9 @@ def test_worker_stops_after_the_counted_episodes_and_reports_them(
 
     monkeypatch.setattr(env, "step", scripted)
     monkeypatch.setattr(plant, "close", lambda: None)
-    setup = SimpleNamespace(control_decimation=2, adr_level=0, tactile_port=None)
+    setup = SimpleNamespace(
+        cfg=ka_head.env.cfg, control_decimation=2, adr_level=0, tactile_port=None
+    )
     monkeypatch.setattr(sim_worker, "plant_setup", lambda *args, **kwargs: setup)
     monkeypatch.setattr(sim_worker, "build_plant", lambda *args, **kwargs: plant)
     worker_main_without_kit(ka_head, tmp_path, monkeypatch, "--num_episodes", "2")
@@ -1427,7 +1618,9 @@ def test_worker_stops_when_the_kit_window_closes(
 
     monkeypatch.setattr(env, "step", closing)
     monkeypatch.setattr(plant, "close", lambda: None)
-    setup = SimpleNamespace(control_decimation=2, adr_level=0, tactile_port=None)
+    setup = SimpleNamespace(
+        cfg=ka_head.env.cfg, control_decimation=2, adr_level=0, tactile_port=None
+    )
     monkeypatch.setattr(sim_worker, "plant_setup", lambda *args, **kwargs: setup)
     monkeypatch.setattr(sim_worker, "build_plant", lambda *args, **kwargs: plant)
     with pytest.raises(SystemExit) as caught:
@@ -1438,11 +1631,94 @@ def test_worker_stops_when_the_kit_window_closes(
     assert counts["steps"] == 3
 
 
+def test_kit_free_plant_serves_in_the_process_that_resolved_it(
+    ka_head: Head,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A run whose cfg needs no Kit (Newton with the OVRTX or the Warp renderer) starts none:
+    the worker launches the cfg's runtime in the process that resolved it, serves with no Kit
+    app to watch, and closes the plant before that runtime."""
+    plant, _, _, _, _ = make_plant(ka_head, lockstep="off")
+    events: list[Any] = []
+
+    @contextmanager
+    def launch(cfg: Any, launcher_args: dict[str, Any]) -> Iterator[None]:
+        events.append((cfg, launcher_args))
+        try:
+            yield
+        finally:
+            events.append("runtime closed")
+
+    worker_argv(ka_head, tmp_path, monkeypatch, "--steps", "3")
+    monkeypatch.setattr(isaaclab.app, "validate_launch", lambda cfg, args: ((), ()))
+    monkeypatch.setattr(isaaclab.app, "launch_simulation", launch)
+    monkeypatch.setattr(os, "execvpe", lambda *args: pytest.fail("restarted for Kit"))
+    monkeypatch.setattr(plant, "close", lambda: events.append("plant closed"))
+    cfg = SimpleNamespace(renderer_cfg=SimpleNamespace(renderer_type="ovrtx"))
+    setup = SimpleNamespace(cfg=cfg, control_decimation=2, adr_level=0, tactile_port=None)
+    monkeypatch.setattr(sim_worker, "plant_setup", lambda *args, **kwargs: setup)
+    monkeypatch.setattr(sim_worker, "build_plant", lambda *args, **kwargs: plant)
+    sim_worker.main()  # returns: no Kit ends the process
+    assert events == [
+        (cfg, {"enable_cameras": True, "device": "cpu", "headless": True}),
+        "plant closed",
+        "runtime closed",
+    ]
+    out = capsys.readouterr().out.splitlines()
+    counts = json.loads(out[-1].removeprefix(f"{sim_worker.COUNTS_MARKER} "))
+    assert counts["steps"] == 3
+
+
+@pytest.mark.parametrize("viewport", [False, True], ids=["headless", "gui"])
+def test_kit_plant_restarts_into_a_process_that_starts_kit_first(
+    ka_head: Head, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, viewport: bool
+) -> None:
+    """A PhysX plant resolves its cfg without Kit, then restarts with the launch that cfg
+    resolved to, ``--gui``'s viewport included, before any simulator is built."""
+
+    class Restarted(Exception):
+        pass
+
+    restarts: list[tuple[list[str], dict[str, Any]]] = []
+
+    def restart(executable: str, argv: list[str], environment: dict[str, str]) -> None:
+        restarts.append((argv, json.loads(environment["DEXTRAH_RESOLVED_KIT_LAUNCH"])))
+        raise Restarted
+
+    worker_argv(ka_head, tmp_path, monkeypatch, *(["--gui"] if viewport else []))
+    monkeypatch.setattr(os, "execvpe", restart)
+    monkeypatch.setattr(
+        sim_worker, "build_plant", lambda *args, **kwargs: pytest.fail("built without Kit")
+    )
+    with pytest.raises(Restarted):
+        sim_worker.main()
+    ((argv, launcher_args),) = restarts
+    assert argv == [sys.executable, *sys.orig_argv[1:]]
+    assert launcher_args["device"] == "cpu"
+    assert launcher_args["enable_cameras"] is True
+    assert launcher_args["kit_visualizer"] is viewport
+
+
+def test_refuse_the_kit_viewport_on_an_ovrtx_run(
+    ka_head: Head, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker_argv(ka_head, tmp_path, monkeypatch, "--gui")
+    cfg = SimpleNamespace(renderer_cfg=SimpleNamespace(renderer_type="ovrtx"))
+    monkeypatch.setattr(sim_worker, "plant_setup", lambda *args, **kwargs: SimpleNamespace(cfg=cfg))
+    monkeypatch.setattr(
+        isaaclab.app, "validate_launch", lambda cfg, args: pytest.fail("launched a runtime")
+    )
+    with pytest.raises(ValueError, match="--gui opens the Kit viewport.* ovrtx, cannot share"):
+        sim_worker.main()
+
+
 @pytest.mark.parametrize("episodes", ["0", "-3"])
 def test_refuse_a_nonpositive_episode_count(
     ka_head: Head, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, episodes: str
 ) -> None:
-    worker_main_without_kit(ka_head, tmp_path, monkeypatch, "--num_episodes", episodes)
+    worker_argv(ka_head, tmp_path, monkeypatch, "--num_episodes", episodes)
     with pytest.raises(SystemExit) as caught:
         sim_worker.main()
     assert caught.value.code == 2
@@ -1547,6 +1823,7 @@ def test_reset_step_publishes_tactile_in_the_existing_wire_format(
         region,
         ports=env.ports,
         cameras=cameras,
+        streams={},
         tactile=tactile,
         truth=None,
         control_decimation=2,
@@ -1695,3 +1972,66 @@ def test_gpu_real_plant_drives_each_head_in_every_mode(head: Head, tmp_path: Pat
     assert counts.ticks_by_mode == {"policy": 200, "cortex": 200, "home": 200}
     assert counts.plant["dropped"] == 0
     assert counts.plant["stale"] <= 2
+
+
+# The mean absolute difference [grey levels of 255] the image the retina sampler samples out of
+# the lens frame may keep from the traced one at its gaze. The task's deployed sampler pools
+# at 2 and its camera traces one ray per sample, its pooling off: first and settled steps
+# across two jittered-mount episodes measured 2.98 to 5.10 on Isaac RTX, 2.91 to 5.87 on
+# Newton Warp and 2.79 to 4.58 on OVRTX (sampled unpooled: 3.77 to 6.81, 0.80 to 1.61 and
+# 3.56 to 6.66). A separate wrong-gaze control checks that this tolerance still distinguishes
+# the gaze.
+SAMPLED_IMAGE_TOLERANCE = 8.0
+# What a Newton run of the foveated recipe states beside its backend.
+NEWTON = ("physics=newton_mjwarp", "env.sim.physics.collision_cfg.max_triangle_pairs=1000000")
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "backend",
+    [(), (*NEWTON, "renderer=newton_renderer"), (*NEWTON, "renderer=ovrtx")],
+    ids=["physx-rtx", "newton-warp", "newton-ovrtx"],
+)
+def test_gpu_image_sampled_out_of_the_lens_frame_is_the_traced_one(
+    gazed_head: Head, tmp_path: Path, backend: tuple[str, ...]
+) -> None:
+    """One scene through both cameras: at each gaze the image the policy's retina sampler
+    samples out of the plant's lens frame is the one training's camera traces there, and not
+    the one traced at another gaze. It holds on the first step after the gaze turns, once
+    settled, and after a reset on the new jittered mount it draws."""
+    from tests.foveated_lens_parity import EPISODES, GAZES_DEG, SETTLE_STEPS
+    from tests.program_shm_smoke import write_run
+
+    run = write_run(gazed_head, tmp_path, list(backend))
+    out = tmp_path / "parity.npz"
+    command = [
+        sys.executable, "-m", "tests.foveated_lens_parity",
+        "--task", gazed_head.case.id, "--plan", str(run.plan), "--sidecar", str(run.sidecar),
+        "--checkpoint", str(run.checkpoint), "--policy_config", str(run.policy_config),
+        "--env_hydra_args", str(run.env_hydra_args), "--device", "cuda:0", "--seed", "137",
+        "--out", str(out),
+    ]  # fmt: skip
+    log = tmp_path / "parity.log"
+    with log.open("w") as stream:
+        code = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, timeout=900)
+    assert code.returncode == 0, log.read_text()[-8000:]
+    captures = np.load(out)
+
+    assert not np.allclose(captures["mount_0"], captures["mount_1"]), "the reset kept the mount"
+    gazes = range(len(GAZES_DEG))
+    for episode in range(EPISODES):
+        for step in (0, SETTLE_STEPS - 1):
+
+            def image(kind: str, gaze: int) -> np.ndarray:
+                return captures[f"{kind}_{episode}_{gaze}_{step}"].astype(np.float64)
+
+            differences = {
+                (i, j): float(np.abs(image("traced", i) - image("sampled", j)).mean())
+                for i in gazes
+                for j in gazes
+            }
+            for i in gazes:
+                assert image("traced", i).any(), f"the traced image at {GAZES_DEG[i]} is black"
+                others = min(differences[i, j] for j in gazes if j != i)
+                assert differences[i, i] < SAMPLED_IMAGE_TOLERANCE, (episode, step, differences)
+                assert differences[i, i] < 0.5 * others, (episode, step, differences)

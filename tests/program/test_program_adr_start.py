@@ -85,6 +85,7 @@ def _cpu_plant(
         profile_cfg=KUKA_ALLEGRO_PROFILE_CFG,
         sim=SimpleNamespace(physics=None),
         build_program=program,
+        non_robot_action_dim=lambda: 0,
         decimation=1,
         starting_adr_increments=level,
         num_adr_increments=50,

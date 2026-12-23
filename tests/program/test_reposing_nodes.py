@@ -417,14 +417,17 @@ class TestNewtonGravity:
     @pytest.fixture
     def model(self, monkeypatch: pytest.MonkeyPatch) -> tuple[torch.Tensor, set]:
         wp = pytest.importorskip("warp")
-        physics = pytest.importorskip("isaaclab_newton.physics")
+        sim_module = pytest.importorskip("isaaclab.sim")
         # Newton reserves the final gravity row for global bodies.
         gravity = wp.array([[0.1, 0.2, -9.81]] * (N + 1), dtype=wp.vec3, device="cpu")
         changes: set = set()
-        monkeypatch.setattr(
-            physics.NewtonManager, "get_model", lambda: SimpleNamespace(gravity=gravity)
+        sim = SimpleNamespace(
+            backend_manager=SimpleNamespace(
+                backend=SimpleNamespace(model=SimpleNamespace(gravity=gravity)),
+                add_model_change=changes.add,
+            )
         )
-        monkeypatch.setattr(physics.NewtonManager, "add_model_change", changes.add)
+        monkeypatch.setattr(sim_module.SimulationContext, "instance", classmethod(lambda cls: sim))
         return wp.to_torch(gravity), changes
 
     def test_the_model_buffer_takes_each_reset_pass_value_once(self, model) -> None:

@@ -1,4 +1,4 @@
-"""Rizon-Sharpa lift teacher and its stereo, left + wrist and fisheye + wrist DAgger students.
+"""Rizon-Sharpa lift teacher and its stereo and left + wrist DAgger students.
 
 Recipes live in ``configs/train/lift/rizon_sharpa_lift_*.yaml``.
 """
@@ -19,7 +19,6 @@ from dextrah.envs.rizon_sharpa.common import RS_ROBOT_TREES
 from dextrah.envs.rizon_sharpa.lift import agents
 
 from .program_env_cfg import (
-    DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg,
     DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg,
     DextrahRizonSharpaLiftDistillProgramEnvCfg,
     DextrahRizonSharpaLiftProgramEnvCfg,
@@ -51,12 +50,6 @@ TASKS = (
         "Dextrah-RizonSharpa-Lift-Distill-LeftWrist-Program",
         DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg,
         AgentYaml(AgentKey.DAGGER, agents.__name__, "dex_rl_dagger_left_wrist_cfg.yaml"),
-        asset_trees=_TREES,
-    ),
-    TaskEntry(
-        "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program",
-        DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg,
-        AgentYaml(AgentKey.DAGGER, agents.__name__, "dex_rl_dagger_fisheye_wrist_cfg.yaml"),
         asset_trees=_TREES,
     ),
 )

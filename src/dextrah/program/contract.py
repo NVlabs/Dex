@@ -202,6 +202,24 @@ class NODE:
     OBJECT_SUPPORT_HEIGHT = "object_support_height"
     GRASP_REWARD = "grasp_reward"
     ACTION_RATE_PENALTY = "action_rate_penalty"
+    # the clutter lift: every object's state for the teacher and critic, the count of
+    # successes in a row its curriculum reads, and the diverged-world flag that ends an
+    # episode (the skill graphs' name for it). Its goal keeps the name GOAL
+    CLUTTER_STATE = "clutter_state"
+    SUCCESS_STREAK = "success_streak"
+    NON_FINITE_WORLD = "non_finite_world"
+    # the foveated clutter lift: the gaze the policy's last action channels drive, the gazed
+    # camera training traces, the retina that samples the foveated image out of the lens's
+    # frame on a plant, the frozen encoder of that image, the gaze label, and the episode's
+    # instruction
+    ACTION_SPLIT = "action_split"
+    GAZE = "gaze"
+    FOVEATED_CAMERA = camera_node("foveated")
+    RETINA_SAMPLER = "retina_sampler"
+    FROZEN_VISION_ENCODER = "frozen_vision_encoder"
+    GAZE_TEACHER = "gaze_teacher"
+    INSTRUCTION = "instruction"
+    INSTRUCTION_CODE = "instruction_code"
 
 
 LIFT_NODES: frozenset[str] = frozenset(
@@ -423,6 +441,36 @@ DROID_LIFT_DISTILL_NODES: frozenset[str] = (
         for name_fn in (camera_node, image_preproc_node)
     }
 )
+# the clutter lift (task/clutter_lift.py): the lift's nodes on a clutter of objects, with a
+# goal set off the table. Its camera tasks add the scene's look, the frozen encoder of the
+# camera's image and the instruction: the foveated task (task/foveated_clutter_lift.py) with
+# the gazed camera, and the lens camera (its stream "left") and retina that stand in for it on
+# a plant, the fixed-camera task (task/fixed_camera_clutter_lift.py) with the camera
+# of its one stream, which it names "left" as the students name the camera before the robot.
+# Either camera task with touch (task/clutter_touch.py) adds the TacMap chain.
+CLUTTER_LIFT_NODES: frozenset[str] = LIFT_NODES | {
+    NODE.GOAL,
+    NODE.CLUTTER_STATE,
+    NODE.SUCCESS_STREAK,
+    NODE.NON_FINITE_WORLD,
+}
+INSTRUCTED_CLUTTER_LIFT_NODES: frozenset[str] = CLUTTER_LIFT_NODES | {
+    NODE.FROZEN_VISION_ENCODER,
+    NODE.VISUAL_RANDOMIZATION,
+    NODE.INSTRUCTION,
+    NODE.INSTRUCTION_CODE,
+}
+FOVEATED_CLUTTER_LIFT_NODES: frozenset[str] = INSTRUCTED_CLUTTER_LIFT_NODES | {
+    NODE.ACTION_SPLIT,
+    NODE.GAZE,
+    NODE.FOVEATED_CAMERA,
+    camera_node("left"),
+    NODE.RETINA_SAMPLER,
+    NODE.GAZE_TEACHER,
+}
+FIXED_CAMERA_CLUTTER_LIFT_NODES: frozenset[str] = INSTRUCTED_CLUTTER_LIFT_NODES | {
+    camera_node("left")
+}
 
 
 # keyed by graph.name — the name passed to engine.build() by the builder
@@ -440,6 +488,18 @@ PROGRAM_NODES: dict[str, frozenset[str]] = {
 # ``<name>_so3``: its nodes and the held bias axis
 PROGRAM_NODES.update(
     {f"{name}_so3": nodes | {NODE.NOISE_OROT_AXIS} for name, nodes in list(PROGRAM_NODES.items())}
+)
+# the clutter lifts refuse the so3 mode, so each has the one graph
+PROGRAM_NODES.update(
+    {
+        "clutter_lift": CLUTTER_LIFT_NODES,
+        "foveated_clutter_lift": FOVEATED_CLUTTER_LIFT_NODES,
+        "fixed_camera_clutter_lift": FIXED_CAMERA_CLUTTER_LIFT_NODES,
+        "tactile_foveated_clutter_lift": FOVEATED_CLUTTER_LIFT_NODES | _TACTILE_STUDENT_NODES,
+        "tactile_fixed_camera_clutter_lift": (
+            FIXED_CAMERA_CLUTTER_LIFT_NODES | _TACTILE_STUDENT_NODES
+        ),
+    }
 )
 
 
@@ -467,6 +527,13 @@ class PORT:
     TACTILE_DEFORM_RAW = "sharpa_tactile_deform_raw"
     TACTILE_DEFORM = "sharpa_tactile_deform"
     TACTILE_ANCHOR_XYZ = "sharpa_tactile_anchor_xyz"
+    # the instructed policy: the instruction's place in the vocabulary in
+    INSTRUCTION_INDEX = "instruction_index"
+    # the network's channels out, then where the next foveated image is sampled
+    VISION_TOKENS = "vision_tokens"
+    INSTRUCTION_CODE = "instruction_code"
+    GAZE_STATE = "gaze_state"
+    GAZE_ANGLES_DEG = "gaze_angles_deg"
     # policy outputs and fabric inputs
     ARM_TARGET = "arm_target"
     HAND_TARGET = "hand_target"
@@ -606,6 +673,17 @@ class EXTRAS:
     FINGER_CURL_PENALTY = "finger_curl_penalty"
     TRUE_OBJECTIVE_MEAN = "true_objective_mean"
     TRUE_OBJECTIVE = "true_objective"
+
+
+class AUX:
+    """Keys of the ``get_observations`` aux dict that the foveated policy's algorithm
+    (dex-rl's ``foveated_ppo``) reads by name."""
+
+    # the gaze action that looks at the target, and whether the target is in the camera's field
+    GAZE_TEACHER_ACTION = "gaze_teacher_action"
+    GAZE_TEACHER_VALID = "gaze_teacher_valid"
+    # the digest of the vocabulary the env's instruction indices count
+    INSTRUCTION_VOCABULARY_DIGEST = "instruction_vocabulary_digest"
 
 
 def buffer_key(node: str, attr: str) -> str:

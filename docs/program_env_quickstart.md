@@ -89,10 +89,9 @@ The new robot checklist is in [Add a robot](manual/tutorial-robot.md#checklist).
 
 The Rizon-Sharpa lift lives in `src/dextrah/envs/rizon_sharpa/lift/`:
 
-- `src/dextrah/envs/rizon_sharpa/lift/gym_setup.py` declares four ids in its `TASKS` (`TaskEntry(id, cfg class, agent yaml)`, `src/dextrah/envs/registration.py`) and registers them with `register_program_tasks(TASKS)`, each building `DexProgramEnv`: `Dextrah-RizonSharpa-Lift-Program` (teacher,
-  `dex_rl_ppo_cfg.yaml`), `-Lift-Distill-Program` (stereo student, `dex_rl_dagger_cfg.yaml`),
-  `-Lift-Distill-LeftWrist-Program` (left + wrist student, `dex_rl_dagger_left_wrist_cfg.yaml`) and
-  `-Lift-Distill-FisheyeWrist-Program` (Basler fisheye + wrist student, `dex_rl_dagger_fisheye_wrist_cfg.yaml`).
+- `src/dextrah/envs/rizon_sharpa/lift/gym_setup.py` declares three ids in its `TASKS` (`TaskEntry(id, cfg class, agent yaml)`, `src/dextrah/envs/registration.py`) and registers them with `register_program_tasks(TASKS)`, each building `DexProgramEnv`: `Dextrah-RizonSharpa-Lift-Program` (teacher,
+  `dex_rl_ppo_cfg.yaml`), `-Lift-Distill-Program` (stereo student, `dex_rl_dagger_cfg.yaml`)
+  and `-Lift-Distill-LeftWrist-Program` (left + wrist student, `dex_rl_dagger_left_wrist_cfg.yaml`).
 - The module is listed in `PROGRAM_TASK_MODULES` (`src/dextrah/envs/__init__.py`); `list_tasks()` and `register_task(id)` import every listed module, and an id two modules declare is refused.
 - `src/dextrah/envs/rizon_sharpa/lift/program_env_cfg.py` — `class DextrahRizonSharpaLiftProgramEnvCfg(ProgramEnvCfg)`. The fields that matter:
 
@@ -119,9 +118,7 @@ def program_inputs(self):                         # its arguments besides the en
 
   The students subclass it (`DextrahRizonSharpaLiftDistillProgramEnvCfg`, stereo with `RS_LEFT_CAMERA` / `RS_RIGHT_ON_LEFT_CAMERA`, `render_interval=2`,
   `finger_curl_gate = FingerCurlGateCfg(min_dist=None)` — the finger-curl penalty always on;
-  `DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg`, left+wrist, 16:10 wrist render enforced;
-  `DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg`, the Basler fisheye + wrist pair, its unrendered RealSense mounts
-  kept as Fabric obstacles by `fabric_camera_mounts`) and call `build_lift_distill_program`, which accepts only a camera set `contract.LIFT_DISTILL_RIGS` declares (its
+  `DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg`, left+wrist, 16:10 wrist render enforced) and call `build_lift_distill_program`, which accepts only a camera set `contract.LIFT_DISTILL_RIGS` declares (its
   graph name; ports and the layout table, `rs_lift_student`, follow from the same set). Every camera stream (and a tactile
   task's `TactileCfg`) states its observation delay ranges — whole steps, a sub-step fraction, the pair skew or per-finger
   fraction — zero in every registered task; a nonzero range adds a training-side frame ring (`src/dextrah/nodes/delay.py`).

@@ -10,7 +10,6 @@ pytest.importorskip("isaaclab")
 
 from isaaclab.managers import EventManager
 from isaaclab_newton.assets import RigidObject
-from isaaclab_newton.physics import NewtonManager
 
 from dextrah.adr.events import refresh_adr_events
 from dextrah.envs.program_env_cfg import ProgramEnvCfg, assemble_runtime_cfg
@@ -82,11 +81,17 @@ def test_newton_material_arrays_follow_changed_event_ranges(
     env = SimpleNamespace(
         num_envs=2,
         device="cpu",
-        sim=SimpleNamespace(cfg=cfg.sim, physics_manager=NewtonManager, is_playing=lambda: True),
+        sim=SimpleNamespace(
+            cfg=cfg.sim,
+            backend_manager=SimpleNamespace(
+                backend=SimpleNamespace(model=model),
+                add_model_change=lambda change: None,
+                shares_materials=False,
+            ),
+            is_playing=lambda: True,
+        ),
         scene=_Scene({term.params["asset_cfg"].name: _MaterialAsset(view)}),
     )
-    monkeypatch.setattr(NewtonManager, "get_model", lambda: model)
-    monkeypatch.setattr(NewtonManager, "add_model_change", lambda change: None)
     manager = EventManager({term_name: term}, env)
     env_ids = torch.arange(env.num_envs, dtype=torch.int32)
     for friction, restitution in ((0.25, 0.2), (0.75, 0.6)):

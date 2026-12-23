@@ -6,6 +6,14 @@ import pytest
 import torch
 from dex_tensors.engine import build, external
 
+from dextrah.envs.program_env_cfg import ProgramEnvCfg
+from dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg import (
+    DextrahRizonSharpaClutterLiftProgramEnvCfg,
+    DextrahRizonSharpaFixedCameraClutterLiftProgramEnvCfg,
+    DextrahRizonSharpaFoveatedClutterLiftProgramEnvCfg,
+    DextrahRizonSharpaTactileFixedCameraClutterLiftProgramEnvCfg,
+    DextrahRizonSharpaTactileFoveatedClutterLiftProgramEnvCfg,
+)
 from dextrah.geometry import transforms
 from dextrah.program.bases import Info
 from dextrah.program.contract import check_contract
@@ -187,6 +195,57 @@ def test_existing_task_configs_keep_additive_default() -> None:
 
     for case in CASES:
         assert case.cfg_factory().object_rot_noise_mode == "additive", case.id
+
+
+def _assert_so3_is_refused(cfg_type: type[ProgramEnvCfg], stage: str) -> None:
+    from dextrah.envs.program_env_cfg import assemble_runtime_cfg, validate_program_cfg
+
+    cfg = cfg_type()
+    cfg.object_rot_noise_mode = "so3"
+    with pytest.raises(
+        ValueError,
+        match=rf"{cfg_type.__name__}\.object_rot_noise_mode='so3'.*must be 'additive'",
+    ):
+        if stage == "validate":
+            validate_program_cfg(cfg)
+        else:
+            assemble_runtime_cfg(cfg)
+
+
+@pytest.mark.parametrize(
+    "cfg_type",
+    [
+        DextrahRizonSharpaClutterLiftProgramEnvCfg,
+        DextrahRizonSharpaFoveatedClutterLiftProgramEnvCfg,
+        DextrahRizonSharpaFixedCameraClutterLiftProgramEnvCfg,
+        DextrahRizonSharpaTactileFoveatedClutterLiftProgramEnvCfg,
+        DextrahRizonSharpaTactileFixedCameraClutterLiftProgramEnvCfg,
+    ],
+)
+@pytest.mark.parametrize("stage", ["validate", "assemble"])
+def test_clutter_lifts_refuse_the_unsupported_so3_selector(
+    cfg_type: type[ProgramEnvCfg], stage: str
+) -> None:
+    """The clutter state channel perturbs every object's orientation additively and has no
+    rotation-composed mode, so the selector would only rename the graph."""
+    _assert_so3_is_refused(cfg_type, stage)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "clutter_lift",
+        "foveated_clutter_lift",
+        "fixed_camera_clutter_lift",
+        "tactile_foveated_clutter_lift",
+        "tactile_fixed_camera_clutter_lift",
+    ],
+)
+def test_the_contract_names_no_so3_clutter_graph(name: str) -> None:
+    from dextrah.program.contract import PROGRAM_NODES
+
+    assert name in PROGRAM_NODES
+    assert f"{name}_so3" not in PROGRAM_NODES
 
 
 @pytest.mark.parametrize("mode", ["additive", "so3"])

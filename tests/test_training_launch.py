@@ -393,6 +393,45 @@ class TestBuildCommand(unittest.TestCase):
         cmd = build_command(make_recipe(), num_gpus=1, passthrough=[])
         self.assertFalse(any(t.startswith("--snapshot_yaml") for t in cmd))
 
+    def test_resume_resolves_an_algorithm_the_task_module_registers(self):
+        """A resumed command looks the algorithm up; one an external task module registers
+        is known only once that module is imported."""
+        module = (
+            "from dex_rl.algos.ppo.algo import PPO\n"
+            "from dex_rl.algos.ppo.assembly import assemble_ppo_algorithm\n"
+            "from dex_rl.algos.registry import register_algorithm\n"
+            "\n"
+            "\n"
+            "class ExternalPPO(PPO):\n"
+            "    pass\n"
+            "\n"
+            "\n"
+            "register_algorithm(\n"
+            '    "launch_test_external_ppo",\n'
+            "    cls=ExternalPPO,\n"
+            "    assemble_algorithm=assemble_ppo_algorithm,\n"
+            '    config_family="ppo",\n'
+            ")\n"
+        )
+        recipe = make_recipe(
+            cli_args={
+                "algorithm": "launch_test_external_ppo",
+                "headless": True,
+                "task": "External-Task",
+                "task_module": "launch_test_external_task_module",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            Path(tmpdir, "launch_test_external_task_module.py").write_text(module)
+            sys.path.insert(0, tmpdir)
+            try:
+                cmd = build_command(recipe, num_gpus=1, passthrough=["--resume=/logs/last.pth"])
+            finally:
+                sys.path.remove(tmpdir)
+                sys.modules.pop("launch_test_external_task_module", None)
+        self.assertIn("--resume=/logs/last.pth", cmd)
+        self.assertIn("--task_module=launch_test_external_task_module", cmd)
+
     def test_passthrough_is_last_before_recipe_yaml(self):
         cmd = self.build(passthrough=["algo_cfg.num_updates=2", "--no-wandb"])
         self.assertEqual(
@@ -571,6 +610,23 @@ class TestSmoke(unittest.TestCase):
             ),
         )
         self.assertNotIn("algo_cfg.minibatch_size=192", cmd)
+
+    def test_dex_rl_program_smoke_shrinks_a_micro_batch_with_its_minibatch(self):
+        # dex-rl refuses a micro-batch that does not divide its minibatch, so the two
+        # shrink to the same size.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            recipe_dir = Path(tmpdir) / "configs" / "train"
+            agent_yaml = Path(tmpdir) / "agent.yaml"
+            agent_yaml.write_text("algo_cfg:\n  minibatch_size: 312\n  micro_batch_size: 104\n")
+            recipe = make_recipe(
+                path=recipe_dir / "recipe.yaml",
+                cli_args={"algorithm": "ppo", "config_path": str(agent_yaml)},
+                hydra_args={},
+            )
+            with patch.object(launch, "RECIPE_DIR", recipe_dir):
+                cmd = build_command(recipe, num_gpus=1, passthrough=[], smoke=True)
+        self.assertIn(f"algo_cfg.minibatch_size={launch.SMOKE_ENVS}", cmd)
+        self.assertIn(f"algo_cfg.micro_batch_size={launch.SMOKE_ENVS}", cmd)
 
     def test_dex_rl_program_smoke_leaves_an_omitted_minibatch_to_dex_rl(self):
         # A yaml that spells no minibatch-like key is a supported dex-rl config:

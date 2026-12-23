@@ -11,6 +11,7 @@ import pytest
 import torch
 from dex_tensors.engine import Program
 
+from dextrah.nodes.clutter import TargetMeshDistanceNode
 from dextrah.nodes.contact import ContactSensorSourceNode
 from dextrah.nodes.fabric import FabricNode
 from dextrah.nodes.fixture import FixtureSourceNode
@@ -20,10 +21,12 @@ from dextrah.nodes.reposing import GravityAnnealNode
 from dextrah.nodes.scene.adr_stepper import ADRStepperNode
 from dextrah.nodes.scene.articulation import ArticulationSourceNode
 from dextrah.nodes.scene.camera import CameraSourceNode
+from dextrah.nodes.scene.clutter_objects import ClutterObjectSourceNode
 from dextrah.nodes.scene.contact_sensor import (
     # Scene contact sensing is distinct from nodes/contact.py's source.
     ContactSensorSourceNode as SceneContactSensorSourceNode,
 )
+from dextrah.nodes.scene.foveated_camera import FoveatedCameraSourceNode
 from dextrah.nodes.scene.mesh_object import MeshObjectSourceNode
 from dextrah.nodes.scene.primitive_object import PrimitiveObjectSourceNode
 from dextrah.nodes.scene.table import TableSourceNode
@@ -39,7 +42,9 @@ SIMULATOR_SOURCES = (
     ContactSensorSourceNode,
     FingerContactSourceNode,
     FixtureSourceNode,
+    FoveatedCameraSourceNode,
     GroundPlaneNode,
+    ClutterObjectSourceNode,
     LightingNode,
     MeshDistanceSourceNode,
     MeshObjectSourceNode,
@@ -55,6 +60,8 @@ REFRESHED_SOURCES = (
     ContactSensorSourceNode,
     FingerContactSourceNode,
     FixtureSourceNode,
+    FoveatedCameraSourceNode,
+    ClutterObjectSourceNode,
     MeshDistanceSourceNode,
     MeshObjectSourceNode,
     PrimitiveObjectSourceNode,
@@ -116,6 +123,28 @@ def _query_surface(query_points: torch.Tensor, transforms: torch.Tensor) -> torc
     return (query_points - transforms[:, :, :3]).norm(dim=-1).sub(0.05).clamp_min(0.0)
 
 
+class _SphereTargetMeshQuery:
+    """The clutter's ``TargetMeshQuery`` without a stage: every slot holds the same sphere,
+    queried at the pose the node hands over, which is its target's."""
+
+    def mesh_ids(self, node: TargetMeshDistanceNode) -> torch.Tensor:
+        shape = (node.info.num_envs, node.object_source.cfg.num_objects)
+        return torch.zeros(shape, dtype=torch.int64, device=node.info.device)
+
+    def query(
+        self,
+        node: TargetMeshDistanceNode,
+        query_points: torch.Tensor,
+        mesh_ids: torch.Tensor,
+        transforms: torch.Tensor,
+    ) -> torch.Tensor:
+        return _query_surface(query_points, transforms)
+
+
+def _set_gaze(gaze_angles_deg: torch.Tensor) -> None:
+    pass
+
+
 def apply_cpu_boundary(
     program: Program, monkeypatch: pytest.MonkeyPatch, *, real: tuple[type, ...] = ()
 ) -> None:
@@ -134,8 +163,17 @@ def apply_cpu_boundary(
         if isinstance(node, GravityAnnealNode):
             # Its scalar reset is device math; only the PhysX write is a simulator seam.
             monkeypatch.setattr(node, "set_gravity", _set_gravity)
-        if isinstance(node, (PrimitiveObjectSourceNode, MeshObjectSourceNode)):
+        if isinstance(
+            node,
+            (PrimitiveObjectSourceNode, MeshObjectSourceNode, ClutterObjectSourceNode),
+        ):
             monkeypatch.setattr(node, "apply_wrench", _apply_wrench)
+        if isinstance(node, FoveatedCameraSourceNode):
+            monkeypatch.setattr(node, "set_gaze", _set_gaze)
+        if isinstance(node, TargetMeshDistanceNode):
+            # The builder hands the node no ``sim_io``, so the stand-in takes the place of
+            # the one it resolved: the node's own target selection runs on it.
+            monkeypatch.setattr(node, "_sim_io", _SphereTargetMeshQuery())
         if isinstance(node, MeshPointDistanceNode):
             monkeypatch.setattr(node, "_query", _query_surface)
         if isinstance(node, FabricNode):

@@ -1,9 +1,8 @@
 """Every tree a training recipe or the suite pins is a commit and folder of an asset dataset.
 
 Recipes and ``tests/asset_trees.yaml`` name each tree by an immutable root: a commit of
-``nvidia/dex-assets`` or ``nvidia/dex-assets-internal`` and a folder. Asset records
-retained under ``licenses/assets/`` and the known internal record gaps are checked by
-``tests/test_asset_provenance.py``.
+``nvidia/dex-assets`` and a folder. Asset records retained under ``licenses/assets/`` are
+checked by ``tests/test_asset_provenance.py``.
 """
 
 from pathlib import Path
@@ -16,7 +15,7 @@ from dextrah.training.launch import RECIPE_DIR, load_recipe
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RECIPES = sorted(RECIPE_DIR.rglob("*.yaml"))
 SUITE_TREES = REPO_ROOT / "tests" / "asset_trees.yaml"
-ASSET_STORES = ("hf://datasets/nvidia/dex-assets@", "hf://datasets/nvidia/dex-assets-internal@")
+ASSET_STORES = ("hf://datasets/nvidia/dex-assets@",)
 
 
 def pinned_roots() -> frozenset[tuple[str, str]]:

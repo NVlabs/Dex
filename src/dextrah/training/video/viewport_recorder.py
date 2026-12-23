@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from isaaclab.envs import DirectRLEnvCfg
 
 # Isaac Lab's RTX renderer sets this process-wide switch when a headless run spawns a camera
-# without an RGB data type (isaaclab_physx IsaacRtxRenderer.create_render_data). It skips the
+# without an RGB data type (isaaclab_isaacsim IsaacRtxRenderer.create_render_data). It skips the
 # color pass of every render product, the viewport included.
 DISABLE_COLOR_RENDER_SETTING = "/rtx/sdg/force/disableColorRender"
 
@@ -23,7 +23,8 @@ def configure_viewport_capture(env_cfg: DirectRLEnvCfg) -> None:
     """Configure the Kit visualizer used for on-demand RGB capture."""
     viewer = env_cfg.viewer
     width, height = viewer.resolution
-    from isaaclab_visualizers.kit import KitVisualizerCfg
+    from isaaclab.visualizers import VisualizerCfg
+    from isaaclab_visualizers.kit import KitBackendCfg
 
     origin_type = viewer.origin_type
     origin_track_path = None
@@ -42,7 +43,7 @@ def configure_viewport_capture(env_cfg: DirectRLEnvCfg) -> None:
         configs = []
     elif not isinstance(configs, list):
         configs = [configs]
-    kit_configs = [cfg for cfg in configs if cfg.visualizer_type == "kit"]
+    kit_configs = [cfg for cfg in configs if isinstance(cfg.backend, KitBackendCfg)]
     if len(kit_configs) > 1:
         raise ValueError("Viewport evaluation requires exactly one Kit visualizer.")
     if kit_configs:
@@ -51,15 +52,16 @@ def configure_viewport_capture(env_cfg: DirectRLEnvCfg) -> None:
         from isaaclab.app.settings_manager import get_settings_manager
 
         # Preserve the launched window/livestream instead of disabling its update pump.
-        visualizer = KitVisualizerCfg(headless=not get_settings_manager().get("/isaaclab/has_gui"))
+        visualizer = VisualizerCfg(
+            backend=KitBackendCfg(), headless=not get_settings_manager().get("/isaaclab/has_gui")
+        )
         configs = [*configs, visualizer]
-    visualizer.window_width = width
-    visualizer.window_height = height
+    visualizer.window.size = (width, height)
     visualizer.eye = viewer.eye
     visualizer.lookat = viewer.lookat
-    visualizer.origin_type = origin_type
-    visualizer.origin_track_path = origin_track_path
-    visualizer.origin_env_index = viewer.env_index
+    visualizer.backend.origin_type = origin_type
+    visualizer.backend.origin_track_path = origin_track_path
+    visualizer.backend.origin_env_index = viewer.env_index
     env_cfg.sim.visualizer_cfgs = configs
 
 
@@ -84,10 +86,16 @@ class ViewportScene(Protocol):
     env_origins: torch.Tensor
 
 
-class ViewportVisualizerConfig(Protocol):
+class ViewportVisualizerBackendConfig(Protocol):
     """Visualizer identity used to select the evaluation capture source."""
 
     visualizer_type: str
+
+
+class ViewportVisualizerConfig(Protocol):
+    """Visualizer backend used to select the evaluation capture source."""
+
+    backend: ViewportVisualizerBackendConfig
 
 
 class ViewportVisualizer(Protocol):
@@ -140,7 +148,7 @@ class ViewportVideoRecorder(SegmentVideoRecorder):
         num_timesteps_to_record: int,
         upload_to_wandb: bool,
     ) -> None:
-        visualizers = [v for v in env.sim.visualizers if v.cfg.visualizer_type == "kit"]
+        visualizers = [v for v in env.sim.visualizers if v.cfg.backend.visualizer_type == "kit"]
         if len(visualizers) != 1:
             raise ValueError("ViewportVideoRecorder requires exactly one Kit visualizer.")
         self.visualizer = visualizers[0]

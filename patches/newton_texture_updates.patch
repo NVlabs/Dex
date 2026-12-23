@@ -1,0 +1,112 @@
+Copyright (c) 2026 The Newton Developers
+Apache-2.0; see patches/LICENSE-Newton.
+Modified by NVIDIA CORPORATION & AFFILIATES as described below.
+
+Adds public get_texture_data/update_texture_data to Newton's RenderContext and
+SensorCamera so reset-time material edits keep texture resources and buffer
+addresses, and report when camera queries need recapture.
+Base: Newton 1.9.0 (https://github.com/newton-physics/newton/tree/v1.9.0),
+newton/_src/render/render_context.py and newton/_src/sensors/sensor_camera.py.
+Upstream: none; Newton 1.9.0 has no public texture update API.
+Retire when the pinned Newton provides public texture snapshot and update APIs.
+
+--- a/newton/_src/render/render_context.py
++++ b/newton/_src/render/render_context.py
+@@ -376,6 +376,58 @@
+         self._lights_position = wp.array([wp.vec3f(0.0)], dtype=wp.vec3f, device=self.device)
+         self._lights_orientation = wp.array([direction], dtype=wp.vec3f, device=self.device)
+         self._lights_color = wp.array([light_color], dtype=wp.vec3f, device=self.device)
++
++    def get_texture_data(self) -> tuple[list[TextureData], np.ndarray]:
++        """Snapshot texture descriptors and shape IDs for reset-time material edits.
++
++        The returned list owns texture resources. Preserve existing slots when
++        extending it: skinned meshes and variants also index this texture table.
++        """
++        return list(self._texture_data_source), self._shape_texture_ids.numpy().copy()
++
++    def update_texture_data(
++        self, textures: Sequence[TextureData] | None, shape_texture_ids: np.ndarray
++    ) -> bool:
++        """Update materials between renders and report whether queries need recapture.
++
++        Sets the complete shape assignment, including variant rows. ``-1`` means
++        untextured. Existing texture slots cannot be removed because visual meshes
++        and variants may still reference them. Same-size updates retain addresses.
++        Synchronizes prior rendering before replacing texture resources; callers
++        must discard captured query graphs when this returns True.
++        """
++        if self.device.is_capturing:
++            raise RuntimeError("Texture updates must run outside CUDA graph capture")
++        ids = np.asarray(shape_texture_ids)
++        if ids.shape != (self.model.shape_count,) or not np.issubdtype(ids.dtype, np.integer):
++            raise ValueError("shape_texture_ids must be an integer array of shape (shape_count,)")
++        descriptors = list(self._texture_data_source if textures is None else textures)
++        if len(descriptors) < len(self._texture_data_source):
++            raise ValueError("Texture updates cannot remove existing texture slots")
++        if np.any(ids < -1) or np.any(ids >= len(descriptors)):
++            raise ValueError("shape_texture_ids contains an out-of-range texture index")
++        ids = ids.astype(np.int32, copy=False)
++        textured = bool(np.any(ids >= 0))
++        changed = textured != self._render_state.has_shape_textures
++        # A descriptor retains a device texture handle. Finish readers before its
++        # Python owner can be released, including for in-place table updates.
++        wp.synchronize_device(self.device)
++        if textures is not None:
++            if len(descriptors) != len(self._texture_data_source):
++                self._texture_data = wp.array(descriptors, dtype=TextureData, device=self.device)
++                changed = True
++            else:
++                self._texture_data.assign(descriptors)
++            self._texture_data_source = descriptors
++        self._shape_texture_ids.assign(ids)
++        if self._variant_rows is not None:
++            if self._shape_texture_override is None:
++                self._shape_texture_override = wp.array(ids, dtype=wp.int32, device=self.device)
++                changed = True
++            else:
++                self._shape_texture_override.assign(ids)
++        self._render_state.has_shape_textures = textured
++        return changed
+ 
+     def assign_checkerboard_material(
+         self,
+--- a/newton/_src/sensors/sensor_camera.py
++++ b/newton/_src/sensors/sensor_camera.py
+@@ -26,6 +26,7 @@
+     GaussianRenderMode,
+     RenderConfig,
+     RenderOrder,
++    TextureData,
+     TextureProjectionMode,
+     WorldRenderFlag,
+ )
+@@ -211,6 +212,7 @@
+     GaussianRenderMode = GaussianRenderMode
+     RenderConfig = RenderConfig
+     RenderOrder = RenderOrder
++    TextureData = TextureData
+     TextureProjectionMode = TextureProjectionMode
+     Utils = Utils
+     WorldRenderFlag = WorldRenderFlag
+@@ -1360,6 +1362,20 @@
+         """
+         self._render_context.set_ambient_light(sky_color, ground_color)
+ 
++    def get_texture_data(self) -> tuple[list[TextureData], np.ndarray]:
++        """Snapshot descriptors and shape IDs for reset-time material updates."""
++        return self._render_context.get_texture_data()
++
++    def update_texture_data(
++        self, textures: Sequence[TextureData] | None, shape_texture_ids: np.ndarray
++    ) -> bool:
++        """Set all shape materials; return whether captured query graphs need rebuilding.
++
++        Call between renders, outside capture. Existing texture slots must remain
++        present for skinned meshes and variants. Same-size arrays retain addresses.
++        """
++        return self._render_context.update_texture_data(textures, shape_texture_ids)
++
+     def assign_checkerboard_material(
+         self,
+         *,

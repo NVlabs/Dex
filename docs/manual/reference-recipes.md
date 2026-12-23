@@ -12,8 +12,8 @@ python -m dextrah.training.launch --local --num_gpus N --recipe_yaml <path> [--d
 `configs/train/lift/kuka_allegro_lift_teacher.yaml`. Every recipe trains
 the program environment through `scripts/rl/train.py`, which wraps dex-rl's training
 loop. A recipe lives in `configs/train/<task>/`, the env-task folder of the agent yaml its
-`config_path` names (`src/dextrah/envs/<robot>/<task>/…`): `lift/`, `insertion/`,
-`cspace_reposing/`. The env folder decides, not the stem or task id. Recipes are
+`config_path` names (`src/dextrah/envs/<robot>/<task>/…`): `lift/`, `clutter_lift/`,
+`insertion/` and `cspace_reposing/`. The env folder decides, not the stem or task id. Recipes are
 named `<robot>_<family>_<variant>.yaml`, with a unique stem across all folders. The
 [ADEPT](tutorial-adept.md) and [DextrAH-RGB](../../docs/methods/dextrah_rgb.md)
 method guides list their maintained recipes and stage chains.
@@ -38,18 +38,37 @@ The KA lift recipes train `Dextrah-KukaAllegro-Pose-Lift-Program` (the pose teac
 program ids are `Dextrah-RizonSharpa-Lift-Program` (the teacher, trained by
 `configs/train/lift/rizon_sharpa_lift_teacher.yaml`),
 `Dextrah-RizonSharpa-Lift-Distill-Program` (the stereo student,
-`rizon_sharpa_lift_distill_stereo.yaml`),
+`rizon_sharpa_lift_distill_stereo.yaml`) and
 `Dextrah-RizonSharpa-Lift-Distill-LeftWrist-Program` (the left eye + wrist camera
-student) and
-`Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program` (the Basler fisheye + wrist
-camera student), all registered in
-[`gym_setup.py`](../../src/dextrah/envs/rizon_sharpa/lift/gym_setup.py). Every RS lift
+student), all registered in
+[`gym_setup.py`](../../src/dextrah/envs/rizon_sharpa/lift/gym_setup.py). The Basler
+fisheye + wrist camera student `Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program`,
+registered in 1.0.0, is not in 1.1.0. Every RS lift
 checkpoint's sidecar records a structural observation contract: ordered channels,
 shapes, dtypes and coordinate meanings. Layout names are display labels. A sidecar
 without a structural contract is refused before the env is built; after construction,
 every consumed role must match one catalog record before weights load. A recorded
 `env.obs_layout` override fails loud as an unknown key: replay
 such a run at its recorded source revision.
+The RS clutter lift program ids are registered in
+[`gym_setup.py`](../../src/dextrah/envs/rizon_sharpa/clutter_lift/gym_setup.py), their
+recipes in `clutter_lift/`:
+
+| Program id | Recipe | Task |
+|---|---|---|
+| `Dextrah-RizonSharpa-ClutterLift-Program` | `rizon_sharpa_clutter_lift_teacher.yaml` | the state teacher: pick the target out of five objects; trains and plays only |
+| `Dextrah-RizonSharpa-FoveatedClutterLift-Program` | `rizon_sharpa_clutter_lift_foveated_ppo.yaml` | the same lift from one gazed foveated image of the centre Basler fisheye, the object named by an instruction |
+| `Dextrah-RizonSharpa-FixedCameraClutterLift-Program` | `rizon_sharpa_clutter_lift_fixed_camera_ppo.yaml` | the foveated task without a retina or a gaze, from that camera's whole 480x300 image |
+| `Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program` | `rizon_sharpa_clutter_lift_tactile_foveated_ppo.yaml` | the foveated task with the hand's TacMap maps (PhysX only) |
+| `Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program` | `rizon_sharpa_clutter_lift_tactile_fixed_camera_ppo.yaml` | the fixed-camera task with the hand's TacMap maps (PhysX only) |
+
+The camera tasks train from scratch and name no teacher checkpoint. The foveated and
+fixed-camera tasks deploy on the sim plant.
+[FOVI-Dex](tutorial-fovidex.md) covers the encoders and the access they need, training,
+evaluation and deployment.
+The clutter lifts retain additive orientation noise; setting their inherited
+`env.object_rot_noise_mode` to `so3` is refused during validation or build.
+
 The Droid lift program ids are `Dextrah-Droid-Lift` (the Droid lift teacher,
 `droid_lift_teacher.yaml`) and `Dextrah-Droid-Lift-Distill` (its stereo student,
 `droid_lift_distill_stereo.yaml`), registered in

@@ -5,11 +5,28 @@ import numpy as np
 import pytest
 import torch
 from dex_tensors.engine import Program
-from isaaclab.cloner import ClonePlan
+from isaaclab.cloner import ClonePlan, ReplicateContext
 
 from dextrah.envs.dex_program_env import DexProgramEnv, prototypes_cloned_elsewhere
 from dextrah.nodes.scene.cloning import clone_environments, prepare_scene_clone_roots
 from dextrah.physics.backend import PhysicsBackend, normalize_physics_backend
+
+
+def _plan_routing(plan: ClonePlan) -> tuple[tuple[str, ...], np.ndarray]:
+    """The plan's per-world sources and the ``(len(sources), num_worlds)`` bool mask of the
+    worlds each one is cloned into; a source no world holds keeps an all-``False`` row."""
+    topology = plan.topology
+    layout = topology.world_prototype_layout
+    starts = topology.world_prototype_starts
+    mask = np.zeros((topology.num_asset_prototypes, len(layout)), dtype=bool)
+    for prototype in np.unique(layout):
+        # World prototype i occupies members[starts[i + 1] : starts[i + 2]] (0 is shared).
+        members = topology.world_prototypes[starts[prototype + 1] : starts[prototype + 2]]
+        mask[np.ix_(members, np.flatnonzero(layout == prototype))] = True
+    shared = topology.world_prototypes[: starts[1]]
+    per_world = np.setdiff1d(np.arange(topology.num_asset_prototypes), shared)
+    sources = tuple(plan.asset_cfgs[index].spawn.spawn_path for index in per_world)
+    return sources, mask[per_world]
 
 
 class _Scene(SimpleNamespace):
@@ -28,9 +45,10 @@ def _make_sim(
 ) -> SimpleNamespace:
     sim = SimpleNamespace(
         is_reusing_stage=is_reusing_stage,
-        physics_manager=SimpleNamespace(clone_context_type=physics_context),
+        backend_manager=SimpleNamespace(clone_context_type=physics_context),
+        cfg=SimpleNamespace(physics=SimpleNamespace(mesh_variant_source_root=None)),
         stage=scene.stage,
-        clone_contexts={} if physics_context is None else {physics_context: physics_context()},
+        clone_contexts={},
         render_context=SimpleNamespace(clone_contexts=set()),
         plan=None,
     )
@@ -207,7 +225,7 @@ def test_clone_plan_rejects_shadowed_scene_entity_name(
 
 
 @pytest.mark.parametrize("replicate_physics", [True, False])
-def test_custom_clone_forwards_scene_replication_policy(
+def test_custom_clone_declares_scene_replication_policy(
     monkeypatch: pytest.MonkeyPatch,
     cloner_module: ModuleType,
     replicate_physics: bool,
@@ -218,18 +236,11 @@ def test_custom_clone_forwards_scene_replication_policy(
         cloning_contexts=None,
     )
     env.scene.assets["robot"] = SimpleNamespace(cfg=asset_cfg)
-    captured: dict[str, ClonePlan | SimpleNamespace | bool] = {}
+    captured: list[ClonePlan] = []
 
-    def fake_replicate(
-        plan: ClonePlan,
-        *,
-        replicate_physics: bool,
-    ) -> None:
+    def fake_replicate(plan: ClonePlan) -> None:
         assert sim.get_clone_plan() is plan
-        captured.update(
-            plan=plan,
-            replicate_physics=replicate_physics,
-        )
+        captured.append(plan)
 
     monkeypatch.setattr(cloner_module, "replicate", fake_replicate)
     from isaaclab.sim import SimulationContext
@@ -242,13 +253,16 @@ def test_custom_clone_forwards_scene_replication_policy(
 
     _setup_scene(env)
 
-    assert captured["replicate_physics"] is replicate_physics
-    plan = captured["plan"]
+    (plan,) = captured
     assert isinstance(plan, ClonePlan)
     (robot,) = plan.asset_cfgs
     assert robot.prim_path == "/World/envs/env_[^/]+/Robot"
     assert robot.spawn.spawn_path == "/World/envs/env_0/Robot"
-    assert robot.cloning_contexts == (cloner_module.UsdReplicateContext, PhysicsContext)
+    assert robot.cloning_contexts == (
+        (cloner_module.UsdReplicateContext, PhysicsContext)
+        if replicate_physics
+        else (cloner_module.UsdReplicateContext,)
+    )
     assert plan.env_template == "/World/envs/env_{}"
     np.testing.assert_array_equal(plan.topology.world_prototype_layout, [0, 0])
     np.testing.assert_array_equal(plan.topology.world_prototype_starts, [0, 0, 1])
@@ -330,6 +344,135 @@ def test_reused_environment_roots_keep_retained_transforms(
 def test_physx_skips_newton_world_count_validation() -> None:
     env = SimpleNamespace(physics_backend=PhysicsBackend.PHYSX)
     DexProgramEnv._require_one_world_per_env(cast(DexProgramEnv, env))
+
+
+def test_clone_plan_routes_each_env_to_its_pinned_source(monkeypatch) -> None:
+    """A group that states ``source_indices`` gives env K that source, whatever the other
+    groups hold; the groups without it still walk the product of their sources."""
+    from isaaclab import cloner
+    from isaaclab.sim import SimulationContext
+
+    num_envs = 4
+    scene = _make_env(True).scene
+    sim = _make_sim(scene)
+    monkeypatch.setattr(SimulationContext, "instance", lambda: sim)
+    monkeypatch.setattr(cloner, "replicate", lambda plan: None)
+    node = SimpleNamespace(
+        clone_groups=lambda: [
+            (["/World/envs/env_0/Robot"], "/World/envs/env_{}/Robot"),
+            (
+                ["/World/envs/env_0/light_a", "/World/envs/env_1/light_b"],
+                "/World/envs/env_{}/light",
+            ),
+            (
+                ["/World/envs/env_0/objects/object_0", "/World/envs/env_1/objects/object_0"],
+                "/World/envs/env_{}/objects/object_0",
+                (0, 1, 1, 0),
+            ),
+            (
+                ["/World/envs/env_0/objects/object_1", "/World/envs/env_2/objects/object_1"],
+                "/World/envs/env_{}/objects/object_1",
+                (0, 0, 1, 1),
+            ),
+        ]
+    )
+
+    clone_environments(scene, [node], num_envs)
+
+    sources, mask = _plan_routing(sim.plan)
+    assert sources == (
+        "/World/envs/env_0/Robot",
+        "/World/envs/env_0/light_a",
+        "/World/envs/env_1/light_b",
+        "/World/envs/env_0/objects/object_0",
+        "/World/envs/env_1/objects/object_0",
+        "/World/envs/env_0/objects/object_1",
+        "/World/envs/env_2/objects/object_1",
+    )
+    np.testing.assert_array_equal(mask[0], [True, True, True, True])
+    np.testing.assert_array_equal(
+        mask[1:3], [[True, False, True, False], [False, True, False, True]]
+    )
+    np.testing.assert_array_equal(
+        mask[3:5], [[True, False, False, True], [False, True, True, False]]
+    )
+    np.testing.assert_array_equal(
+        mask[5:7], [[True, True, False, False], [False, False, True, True]]
+    )
+    assert prototypes_cloned_elsewhere(sim.plan, "/World/envs/env_{}") == []
+
+
+def test_clone_plan_routes_each_member_of_a_rigid_object_collection(monkeypatch) -> None:
+    """A collection has no root prim: each member's cfg routes the prototypes of its own slot."""
+    from isaaclab import cloner
+    from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
+    from isaaclab.sim import SimulationContext
+
+    class PhysicsContext:
+        pass
+
+    class RenderContext:
+        pass
+
+    scene = _make_env(True).scene
+    sim = _make_sim(scene, PhysicsContext)
+    monkeypatch.setattr(SimulationContext, "instance", lambda: sim)
+    monkeypatch.setattr(cloner, "replicate", lambda plan: None)
+    # Slot 0 inherits the physics backend's context; slot 1 states its own.
+    slot_contexts = (None, (RenderContext,))
+    collection_cfg = RigidObjectCollectionCfg(
+        rigid_objects={
+            f"object_{slot}": RigidObjectCfg(
+                prim_path=f"/World/envs/env_.*/objects/object_{slot}",
+                spawn=None,
+                cloning_contexts=slot_contexts[slot],
+            )
+            for slot in range(2)
+        }
+    )
+    scene.assets["objects"] = SimpleNamespace(cfg=collection_cfg)
+    node = SimpleNamespace(
+        clone_groups=lambda: [
+            (
+                [f"/World/envs/env_0/objects/object_{slot}"],
+                f"/World/envs/env_{{}}/objects/object_{slot}",
+                (0, 0),
+            )
+            for slot in range(2)
+        ]
+    )
+
+    clone_environments(scene, [node], 2)
+
+    usd = cloner.UsdReplicateContext
+    assert [declaration.cloning_contexts for declaration in sim.plan.asset_cfgs] == [
+        (usd, PhysicsContext),
+        (usd, RenderContext),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("indices", "message"),
+    [
+        ((0, 1), "one index per env"),
+        ((0, 1, 2, 0), "must index its 2 sources"),
+        ((0, -1, 1, 0), "must index its 2 sources"),
+    ],
+)
+def test_clone_plan_refuses_invalid_pinned_sources(monkeypatch, indices, message) -> None:
+    from isaaclab.sim import SimulationContext
+
+    scene = _make_env(True).scene
+    sim = _make_sim(scene)
+    monkeypatch.setattr(SimulationContext, "instance", lambda: sim)
+    node = SimpleNamespace(
+        clone_groups=lambda: [
+            (["/World/envs/env_0/a", "/World/envs/env_1/a"], "/World/envs/env_{}/a", indices),
+        ]
+    )
+
+    with pytest.raises(ValueError, match=message):
+        clone_environments(scene, [node], 4)
 
 
 def _per_world_group(name: str, num_envs: int) -> tuple[list[str], str]:
@@ -500,7 +643,7 @@ def test_prototypes_cloned_elsewhere_stays_linear_with_per_env_sources(cloner_mo
     assert peak_bytes < 8 * 2**20, f"home check peaked at {peak_bytes / 2**20:.1f} MiB"
 
 
-class _RecordingContext:
+class _RecordingContext(ReplicateContext):
     """A clone context recording the asset prototypes ``cloner.replicate`` routes to it."""
 
     replicate_priority = 0
@@ -539,7 +682,7 @@ def test_heterogeneous_plan_routes_only_populated_worlds(monkeypatch, cloner_mod
     PhysicsContext, UsdContext, routed = _recording_contexts(monkeypatch, cloner_module)
     scene = _make_env(True).scene
     sim = _make_sim(scene)
-    sim.physics_manager.clone_context_type = PhysicsContext
+    sim.backend_manager.clone_context_type = PhysicsContext
     # Newton rendering reuses the physics representation without adding camera
     # rows to that representation's physical asset selection.
     sim.render_context.clone_contexts.add(PhysicsContext)
@@ -570,7 +713,9 @@ def test_heterogeneous_plan_routes_only_populated_worlds(monkeypatch, cloner_mod
         "/World/envs/env_0/Camera",
     ]
     assert plan.asset_cfgs[5].prim_path == "/World/ground"
-    np.testing.assert_array_equal(plan.topology.world_prototypes, [5, 0, 1, 4, 0, 2, 4, 0, 3, 4])
+    # The plan holds a world prototype for each composition an environment takes, so the
+    # unused object is in none.
+    np.testing.assert_array_equal(plan.topology.world_prototypes, [5, 0, 1, 4, 0, 2, 4])
     np.testing.assert_array_equal(plan.topology.world_prototype_layout, [0, 1])
     assert routed == {UsdContext: (0, 1, 2, 4), PhysicsContext: (0, 1, 2, 5)}
 
@@ -615,23 +760,25 @@ def test_worlds_follow_the_round_robin_source_order(monkeypatch, cloner_module, 
 
 
 @pytest.mark.parametrize("replicate_physics", [True, False])
+@pytest.mark.parametrize("explicit_physics", [True, False])
 def test_foreign_renderer_context_clones_visual_geometry_when_physics_is_disabled(
     monkeypatch: pytest.MonkeyPatch,
     cloner_module: ModuleType,
     replicate_physics: bool,
+    explicit_physics: bool,
 ) -> None:
     from isaaclab.sim import SimulationContext
 
     dispatched = []
 
-    class PhysicsContext:
+    class PhysicsContext(ReplicateContext):
         replicate_priority = 0
 
         def replicate(self, plan: ClonePlan, asset_prototype_ids: tuple[int, ...]) -> None:
             assert sim.get_clone_plan() is plan
             dispatched.append(("physics", asset_prototype_ids))
 
-    class RenderContext:
+    class RenderContext(ReplicateContext):
         replicate_priority = 1
 
         def __init__(self, simulation: SimpleNamespace) -> None:
@@ -645,16 +792,18 @@ def test_foreign_renderer_context_clones_visual_geometry_when_physics_is_disable
     scene = env.scene
     scene.stage.DefinePrim("/World/envs/env_0/Robot", "Xform")
     scene.stage.DefinePrim("/World/envs/env_0/Camera", "Camera")
-    for name, contexts in (("Robot", None), ("Camera", ())):
+    robot_contexts = (PhysicsContext,) if explicit_physics else None
+    for name, contexts in (("Robot", robot_contexts), ("Camera", ())):
         scene.assets[name] = SimpleNamespace(
             cfg=SimpleNamespace(prim_path=f"/World/envs/env_.*/{name}", cloning_contexts=contexts)
         )
     nodes = [
         SimpleNamespace(
+            global_prim_paths=("/World/ground",),
             clone_groups=lambda: [
                 (["/World/envs/env_0/Robot"], "/World/envs/env_{}/Robot"),
                 (["/World/envs/env_0/Camera"], "/World/envs/env_{}/Camera"),
-            ]
+            ],
         )
     ]
     sim = _make_sim(scene, PhysicsContext)
@@ -667,7 +816,9 @@ def test_foreign_renderer_context_clones_visual_geometry_when_physics_is_disable
 
     assert sim.clone_contexts[RenderContext].simulation is sim
     assert dispatched == (
-        [("physics", (0,)), ("render", (0, 1))] if replicate_physics else [("render", (0, 1))]
+        [("physics", (0, 2)), ("render", (0, 1, 2))]
+        if replicate_physics
+        else [("render", (0, 1, 2))]
     )
     # USD replication runs without Kit too: the program scene reads the cloned prims.
     assert scene.stage.GetPrimAtPath("/World/envs/env_1/Robot").IsValid()
@@ -756,17 +907,15 @@ def test_newton_requires_one_final_world_per_environment(
     world_count,
     raises,
 ) -> None:
-    # Skip rather than error where Newton is absent, and patch the attribute
-    # rather than the module __dict__: setting the dict entry would let this
-    # pass even if the production import path were broken.
-    newton_physics = pytest.importorskip("isaaclab_newton.physics")
-
-    monkeypatch.setattr(
-        newton_physics,
-        "NewtonManager",
-        SimpleNamespace(get_model=lambda: SimpleNamespace(world_count=world_count)),
+    env = SimpleNamespace(
+        physics_backend=PhysicsBackend.NEWTON,
+        num_envs=4,
+        sim=SimpleNamespace(
+            backend_manager=SimpleNamespace(
+                backend=SimpleNamespace(model=SimpleNamespace(world_count=world_count))
+            )
+        ),
     )
-    env = SimpleNamespace(physics_backend=PhysicsBackend.NEWTON, num_envs=4)
 
     if raises:
         with pytest.raises(RuntimeError, match="constructed 1 physics worlds for 4 environments"):
@@ -780,6 +929,7 @@ def test_reuse_preserves_native_clone_plan_and_contexts(monkeypatch, cloner_modu
 
     env = _make_env(True)
     sim = _make_sim(env.scene, physics_context=object, is_reusing_stage=True)
+    sim.clone_contexts[object] = object()
     plan = sim.plan = _retained_plan(
         2, cloner_module.grid_transforms(2, env.scene.cfg.env_spacing)[0]
     )

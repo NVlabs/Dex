@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -30,10 +30,11 @@ from dextrah.deployment.checkpoint_metadata import CheckpointMetadata
 from dextrah.deployment.program import robot_loop, sim_worker
 from dextrah.deployment.program.host import ProgramRobotHost
 from dextrah.deployment.program.launch import MockDriver, bind_feeds
-from dextrah.deployment.program.ports import input_specs
+from dextrah.deployment.program.ports import PortSpec, input_specs
 from dextrah.deployment.program.scaffold import program_scaffold
 from dextrah.deployment.sim_shm import ShmClient, SimRobotSharedMemory
 from dextrah.deployment.utils import GateStallMonitor, TickPacer
+from dextrah.nodes.gaze import GAZE_ACTION_DIM
 from dextrah.program.contract import PORT, PROCESS, SOURCE
 from dextrah.program.obs_layout import observation_catalog
 from tests.conftest import published_run_tree_pins, write_pinned_run
@@ -162,7 +163,8 @@ def checked_plant_main() -> None:
         if lockstep == "step"
         else (checked_free_run(), FREE_RUN_CHECKS_MARKER)
     )
-    targets = sim_worker.plant_ports(json.loads(plan_path.read_text())).joint_targets
+    ports = sim_worker.plant_ports(json.loads(plan_path.read_text()))
+    targets = ports.joint_targets
     expected: list[torch.Tensor] = []
     counts = {"home": 0, "commands": 0, "applied": 0, "changed": 0}
     make_env = sim_worker._plant_env
@@ -224,8 +226,27 @@ class SmokeCounts:
     # pairs each SHM PairedCameraFeed staged, each with one stamp on both eyes, by "left+right"
     one_stamp_pairs: dict[str, int] = field(default_factory=dict)
     free_run_checks: dict[str, Any] = field(default_factory=dict)
+    # policy ticks of a foveated head, how many of the images its retina sampler sampled out
+    # of the plant's lens frames the rendered scene lit, and the samplings at a gaze off the
+    # optical axis
+    sampled_images: dict[str, int] = field(default_factory=dict)
     initial_read_phase: int = 1
     read_phases: dict[str, int] = field(default_factory=dict)
+
+
+class GazingDriver(MockDriver):
+    """The mock driver for a plan with a foveated camera: its action's trailing gaze part is
+    a constant, so the gaze the robot process samples at leaves the optical axis."""
+
+    GAZE_ACTION = 0.5
+
+    def __init__(self, spec: PortSpec, device: str) -> None:
+        super().__init__(spec, device)
+        self.action[..., -GAZE_ACTION_DIM:] = self.GAZE_ACTION
+
+    def reset(self, env_ids: torch.Tensor | None = None) -> None:
+        super().reset(env_ids)
+        self.action[..., -GAZE_ACTION_DIM:] = self.GAZE_ACTION
 
 
 class OneStampPairs:
@@ -306,6 +327,40 @@ class ObservedClient:
         self.counts.ticks_by_mode[self.mode] = self.counts.ticks_by_mode.get(self.mode, 0) + 1
 
 
+@dataclass(frozen=True)
+class RunFiles:
+    """A head's run as a plant and a robot process read it."""
+
+    plan: Path
+    sidecar: Path
+    checkpoint: Path
+    policy_config: Path
+    env_hydra_args: Path
+    meta: CheckpointMetadata
+
+
+def write_run(head: Head, directory: Path, tokens: Sequence[str]) -> RunFiles:
+    """Write ``head``'s plan, its sidecar at ADR level 0, a checkpoint and policy config that
+    pin the published trees, and ``tokens`` as the run's env arguments."""
+    checkpoint, policy_config = write_pinned_run(head.case.id, directory, published_run_tree_pins)
+    run = RunFiles(
+        plan=directory / "deployment_plan.json",
+        sidecar=directory / "checkpoint_meta.pkl",
+        checkpoint=checkpoint,
+        policy_config=policy_config,
+        env_hydra_args=directory / "env_hydra_args.txt",
+        meta=CheckpointMetadata.from_program(head.program, task=head.case.id),
+    )
+    run.plan.write_text(json.dumps(head.plan))
+    run.meta.obs_contract = observation_catalog(
+        head.env.cfg.observation_contract(head.program, head.env.profile)
+    )
+    run.meta.adr_level = 0
+    run.meta.save(str(run.sidecar))
+    run.env_hydra_args.write_text("\n".join(tokens) + "\n")
+    return run
+
+
 def run_head(
     head: Head,
     directory: Path,
@@ -314,28 +369,22 @@ def run_head(
     device: str,
     lockstep: str,
     initial_read_phase: int = 1,
+    env_args: Sequence[str] = (),
 ) -> SmokeCounts:
     """Run one head for ``ticks`` per mode against the plant in its ``lockstep`` mode,
-    returning asserted protocol counts."""
+    returning asserted protocol counts. A foveated head's plant sends its camera's whole lens
+    frame and the policy's retina sampler samples the foveated image out of it.
+    ``env_args`` are the env overrides a run trained with (its ``env_hydra_args.txt``), such as
+    its physics backend and renderer."""
     if ticks < 1:
         raise ValueError("ticks must be positive")
     if not 0 <= initial_read_phase < head.env.cfg.decimation:
         raise ValueError("initial_read_phase must be within one control period")
     name = f"program_smoke_{uuid.uuid4().hex}"
-    checkpoint, policy_config = write_pinned_run(head.case.id, directory, published_run_tree_pins)
-    plan_path = directory / "deployment_plan.json"
-    sidecar = directory / "checkpoint_meta.pkl"
-    args_path = directory / "env_hydra_args.txt"
-    plan_path.write_text(json.dumps(head.plan))
-    meta = CheckpointMetadata.from_program(head.program, task=head.case.id)
-    meta.obs_contract = observation_catalog(
-        head.env.cfg.observation_contract(head.program, head.env.profile)
-    )
-    meta.adr_level = 0
-    meta.save(str(sidecar))
     # A short real episode exercises resets without changing the plan's ports.
-    tokens = ["env.episode_length_s=1.0"]
-    args_path.write_text("\n".join(tokens) + "\n")
+    tokens = ["env.episode_length_s=1.0", *env_args]
+    run = write_run(head, directory, tokens)
+    plan_path, sidecar, meta = run.plan, run.sidecar, run.meta
     ports = sim_worker.plant_ports(head.plan)
     policy_specs = input_specs(head.plan, PROCESS.POLICY)
     tactile_port = None
@@ -345,17 +394,22 @@ def run_head(
     if set(stereo) <= set(ports.cameras):
         assert ports.camera_pairs, f"{head.case.id}: streams {stereo} but declares no pair"
     counts = SmokeCounts(head.case.id, lockstep, initial_read_phase=initial_read_phase)
-    feeds = tuple(
-        OneStampPairs(feed, counts) if isinstance(feed, PairedCameraFeed) else feed
-        for feed in bind_feeds(
-            head.plan,
-            name,
-            tactile_port,
-            None,
-            clock=time.time_ns,
-            bind_address=BIND_ADDRESS,
-        )
-    )
+    foveated = PORT.GAZE_ANGLES_DEG in head.plan["processes"][PROCESS.POLICY]["outputs"]
+    driver = GazingDriver if foveated else MockDriver
+    scaffold = program_scaffold(head.case.id, device, tokens)
+    observed_feeds = []
+    for feed in bind_feeds(
+        head.plan,
+        name,
+        tactile_port,
+        None,
+        clock=time.time_ns,
+        bind_address=BIND_ADDRESS,
+    ):
+        if isinstance(feed, PairedCameraFeed):
+            feed = OneStampPairs(feed, counts)
+        observed_feeds.append(feed)
+    feeds = tuple(observed_feeds)
     client = None
     observed = None
     worker = None
@@ -363,10 +417,10 @@ def run_head(
     try:
         host = ProgramRobotHost(
             plan_path,
-            program_scaffold(head.case.id, device, tokens),
+            scaffold,
             meta=meta,
             sidecar=str(sidecar),
-            make_driver=lambda obs: MockDriver(policy_specs[PORT.POLICY_ACTIONS], device),
+            make_driver=lambda obs: driver(policy_specs[PORT.POLICY_ACTIONS], device),
             feeds=feeds,
             boot=SOURCE.CORTEX,
         )
@@ -391,11 +445,11 @@ def run_head(
             "--sidecar",
             str(sidecar),
             "--checkpoint",
-            str(checkpoint),
+            str(run.checkpoint),
             "--policy_config",
-            str(policy_config),
+            str(run.policy_config),
             "--env_hydra_args",
-            str(args_path),
+            str(run.env_hydra_args),
             "--shm_name",
             name,
             "--device",
@@ -423,12 +477,23 @@ def run_head(
         client = ShmClient(name, policy_specs[PORT.Q].shape[-1])
         observed = ObservedClient(client, counts)
         mode_order = ("policy", "cortex", "home")
+        sampled = None
+        if foveated:
+            (stand_in,) = host.program.graph.stand_ins()
+            sampled = host.program.buffer(stand_in.substitute_key)
+            counts.sampled_images.update(policy_ticks=0, lit=0, off_axis=0)
 
         def commands() -> None:
             tick = sum(counts.ticks_by_mode.values())
             role = mode_order[tick // ticks]
             observed.mode = role
             host.set_mode(roles[role])
+            if sampled is not None and role == "policy":
+                # the image the last policy tick sampled, at the gaze it sampled at
+                counts.sampled_images["policy_ticks"] += 1
+                counts.sampled_images["lit"] += int(sampled.any())
+                gaze = host.output(PORT.GAZE_ANGLES_DEG)
+                counts.sampled_images["off_axis"] += int(torch.count_nonzero(gaze) > 0)
 
         class CountedStallMonitor(GateStallMonitor):
             def start(self) -> None:
@@ -502,6 +567,11 @@ def run_head(
         assert counts.target_checks["home"] > 0, "dry cycle did not apply the seeded home"
         assert counts.target_checks["applied"] >= counts.plant["steps"]
         assert counts.target_checks["changed"] > counts.plant["resets"] + 1
+        if foveated:
+            assert counts.sampled_images["policy_ticks"] == ticks
+            assert counts.sampled_images["lit"] > 0, "every sampled foveated image is black"
+            # the policy's gaze left the optical axis, and its retina sampler sampled there
+            assert counts.sampled_images["off_axis"] > 0, "no image was sampled off the axis"
         assert "plant clock stalled" not in log_path.read_text()
         for state in observed.trace:
             phase = str(state["cpp_seq"] % head.env.cfg.decimation)
@@ -541,6 +611,13 @@ def main() -> None:
     parser.add_argument("--device", required=True)
     parser.add_argument("--lockstep", choices=sim_worker.LOCKSTEP_MODES, required=True)
     parser.add_argument("--initial-read-phase", type=int, default=1)
+    parser.add_argument(
+        "--env-arg",
+        action="append",
+        default=[],
+        help="an env override the run trained with, e.g. physics=newton_mjwarp or "
+        "renderer=ovrtx (repeatable)",
+    )
     args = parser.parse_args()
     cases = [case for case in DEPLOY_CASES if args.head in ("all", case.id)]
     with tempfile.TemporaryDirectory(prefix="program_shm_smoke_") as root:
@@ -556,6 +633,7 @@ def main() -> None:
                 device=args.device,
                 lockstep=args.lockstep,
                 initial_read_phase=args.initial_read_phase,
+                env_args=args.env_arg,
             )
 
 

@@ -1,116 +1,94 @@
-"""Graph-safe capture and contact-capacity checks for Isaac Lab's MJWarp manager.
-
-Isaac Lab owns the first eager step and subsequent capture, including the capture
-mode required by Kit. The public solver_cfg.class_type extension selects the
-program env's manager; its private solver hooks must be rechecked on a pin move.
-"""
+"""Graph-safe capture and contact-capacity checks for Isaac Lab's Newton backend."""
 
 import gc
+from collections.abc import Callable
+from functools import partial
 
 import warp as wp
-from isaaclab.physics import PhysicsManager
-from isaaclab_newton.physics.mjwarp_manager import NewtonMJWarpManager
 from isaaclab_newton.physics.newton_manager import NewtonManager
 from newton import State
 
 from dextrah.newton.contact_capacity import NarrowPhaseCapacityGuard
 
 
-class NewtonGraphSafeMJWarpManager(NewtonMJWarpManager):
-    """The stock MJWarp manager whose captured physics graph owns no memory.
+class NewtonGraphSafeMJWarpManager(NewtonManager):
+    """Keep transient solver frees inside capture and refuse dropped mesh contacts.
 
-    Warp instantiates graphs with AutoFreeOnLaunch, so persistent solver allocations
-    must precede capture and temporary solver resources must be freed inside it:
-
-    - SolverMuJoCo builds its Newton shape to MuJoCo geom map lazily, on the first
-      contact conversion: it is built here with the solver.
-    - The capture's last MJWarp solver context is reachable only through a reference
-      cycle, and the capture runs with the collector paused (``_paused_gc``), which
-      frees it after the capture: it is collected here, at the end of the captured
-      simulate, so its frees are graph nodes.
-
-    The program env selects it under Newton. Contact initialization also arms a
-    mesh-capacity guard before capture; the post-replay status hook refuses exhaustion.
-
-    PIN-SENSITIVE WORKAROUND: ``_build_solver``, ``_simulate_full``,
-    ``_simulate_physics_only``, ``_initialize_contacts``, ``_check_solver_status``,
-    ``_solver_specific_clear``, ``_collision_pipeline``, ``register_state_force_callback``
-    (which dedupes a callback by equality), and SolverMuJoCo's ``newton_shape_to_mjc_geom`` /
-    ``_create_inverse_shape_mapping`` are private. Recheck them when upgrading
-    Isaac Lab or Newton.
+    The backend's capture callback owns native stream/mode selection. Wrapping that
+    callback collects cyclic MJWarp contexts before the capture ends, so temporary
+    frees become graph nodes rather than invalidating AutoFreeOnLaunch graphs.
+    Persistent solver allocations are owned by native solver initialization.
     """
 
-    _contact_capacity_guard: NarrowPhaseCapacityGuard | None = None
+    def initialize_solver(self) -> None:
+        super().initialize_solver()
+        backend = self.backend
+        pipeline = backend.collision_pipeline
+        self._contact_capacity_guard = (
+            None if pipeline is None else NarrowPhaseCapacityGuard.arm(pipeline)
+        )
+        # A hard reset replaces the backend and its callbacks. The stable bound
+        # method is deduplicated when a retained backend reinitializes its solver.
+        if self._contact_capacity_guard is not None:
+            self.register_state_force_callback(self._record_contact_capacity)
+        else:
+            self.unregister_state_force_callback(self._record_contact_capacity)
+        if backend.capture is not None:
+            backend.capture = partial(_capture_with_cleanup, backend.capture)
 
-    @classmethod
-    def _initialize_contacts(cls) -> None:
-        super()._initialize_contacts()
-        pipeline = cls._collision_pipeline
-        guard = cls._contact_capacity_guard
-        if pipeline is None:
-            cls._contact_capacity_guard = None
-        elif guard is None or guard.pipeline is not pipeline:
-            cls._contact_capacity_guard = NarrowPhaseCapacityGuard.arm(pipeline)
-        # Register a stable callback so rebuilding the pipeline cannot retain the old
-        # guard's buffers or add a second callback. Initialization precedes capture.
-        if cls._contact_capacity_guard is not None:
-            cls.register_state_force_callback(cls._record_contact_capacity)
+    def _record_contact_capacity(self, state: State) -> None:
+        if self._contact_capacity_guard is not None:
+            self._contact_capacity_guard.record(state)
 
-    @classmethod
-    def _record_contact_capacity(cls, state: State) -> None:
-        if cls._contact_capacity_guard is not None:
-            cls._contact_capacity_guard.record(state)
+    def check_step(self) -> None:
+        super().check_step()
+        if (
+            self.backend is not None
+            and not self.backend.device.is_capturing
+            and self._contact_capacity_guard is not None
+        ):
+            self._contact_capacity_guard.check()
 
-    @classmethod
-    def _check_solver_status(cls) -> None:
-        super()._check_solver_status()
-        if cls._contact_capacity_guard is not None:
-            cls._contact_capacity_guard.check()
-
-    @classmethod
-    def _solver_specific_clear(cls) -> None:
-        cls._contact_capacity_guard = None
-        super()._solver_specific_clear()
-
-    @classmethod
-    def _build_solver(cls, model, solver_cfg) -> None:
-        super()._build_solver(model, solver_cfg)
-        if cls._solver.newton_shape_to_mjc_geom is None:
-            cls._solver._create_inverse_shape_mapping()
-
-    @classmethod
-    def _simulate_full(cls) -> None:
-        super()._simulate_full()
-        _collect_inside_capture()
-
-    @classmethod
-    def _simulate_physics_only(cls) -> None:
-        super()._simulate_physics_only()
-        _collect_inside_capture()
+    def clear(self) -> None:
+        super().clear()
+        self._contact_capacity_guard: NarrowPhaseCapacityGuard | None = None
 
 
-def _collect_inside_capture() -> None:
-    # Eager steps (no capture) leave collection to the interpreter.
-    if wp.get_device(PhysicsManager._device).is_capturing:
+def _capture_with_cleanup(
+    capture: Callable[[Callable[[], None]], wp.Graph], fn: Callable[[], None]
+) -> wp.Graph:
+    def collect_after_step() -> None:
+        fn()
         gc.collect()
 
+    return capture(collect_after_step)
 
-def require_runtime_cuda_graph(solver_name: str, computes_seen: int) -> bool:
-    """Check the pinned manager's capture/replay state without device synchronization."""
+
+def require_runtime_cuda_graph(manager: NewtonManager, solver_name: str) -> bool:
+    """Require every native physics step component to have a replayable graph."""
     from dextrah.newton.cuda_graph_guard import require_cuda_graph_captured
 
-    cfg, device = PhysicsManager._cfg, PhysicsManager._device
-    captured = NewtonManager._graph is not None
-    replay_enabled = cfg is not None and bool(cfg.use_cuda_graph) and "cuda" in str(device)
+    backend = manager.backend
+    steps = backend.decimation if backend.handles_decimation() else 1
+    actuators = backend.actuators
+    if actuators is None or actuators.is_all_graphable:
+        captured = ("simulate", steps) in backend.graphs
+    else:
+        captured = "before_actuators" in backend.graphs and "finish_step" in backend.graphs
+        if steps > 1 or backend.contact_observables is None:
+            captured = captured and ("after_actuators", False) in backend.graphs
+        if backend.contact_observables is not None:
+            captured = captured and ("after_actuators", True) in backend.graphs
+    replay_enabled = (
+        backend.cfg.use_cuda_graph and backend.device.is_cuda and backend.capture is not None
+    )
     try:
         require_cuda_graph_captured(
             solver_name,
             graph_captured=captured,
-            capture_pending=bool(NewtonManager._graph_capture_pending),
-            computes_seen=computes_seen,
             replay_enabled=replay_enabled,
         )
     except RuntimeError as error:
-        details = f"device={device!r} use_cuda_graph={None if cfg is None else cfg.use_cuda_graph}"
+        details = f"device={backend.device!r} use_cuda_graph={backend.cfg.use_cuda_graph}"
         raise RuntimeError(f"{error} [{details}]") from error
     return captured and replay_enabled

@@ -10,8 +10,8 @@ from dex_tensors.engine import ExternalInput, Graph, build, external
 
 pytest.importorskip("isaaclab")
 from isaaclab.managers import EventManager, EventTermCfg
+from isaaclab_isaacsim.physics import PhysxCfg
 from isaaclab_newton.physics import NewtonCfg
-from isaaclab_physx.physics import PhysxCfg
 
 from dextrah.envs.program_env_cfg import assemble_runtime_cfg, validate_program_cfg
 from dextrah.nodes.scene.adr_stepper import ADRStepperNode, ADRStepperNodeCfg

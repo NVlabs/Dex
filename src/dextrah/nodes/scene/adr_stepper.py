@@ -56,6 +56,7 @@ class ADRStepperNode(IdempotentPrivilegedNode):
         *,
         mean_success: Ref | None = None,
         follow_fraction: Ref | None = None,
+        sustained_success: Ref | None = None,
         sim_io: ADRStepperSim | None = None,
     ) -> None:
         self._sim_io = resolve_sim_io(
@@ -73,6 +74,17 @@ class ADRStepperNode(IdempotentPrivilegedNode):
         # widen with the task ladder (full at fraction == follow_span)
         # and the stepper's own gate/dwell are not consulted.
         self.follow_fraction = follow_fraction
+        # STREAK MODE: with sustained_success wired (a SuccessStreakNode's
+        # flag, held state), the level advances by one at the reset of every
+        # env that the flag forces, in place of the per-episode success gate
+        # and its patience. A curriculum paced this way moves as soon as the
+        # population holds success, not once per patience of episodes.
+        self.sustained_success = sustained_success
+        if follow_fraction is not None and sustained_success is not None:
+            raise ValueError(
+                "ADRStepperNode: follow_fraction derives the level and "
+                "sustained_success advances it; wire one"
+            )
         self.adr_level = OutTensor(shape=())
         self._setup_done = False
 
@@ -118,7 +130,7 @@ class ADRStepperNode(IdempotentPrivilegedNode):
             if self.follow_fraction is not None:
                 self._follow_track()
             else:
-                self._check_and_advance_adr()
+                self._check_and_advance_adr(env_ids)
         self.adr_level = torch.tensor(float(self._adr.num_increments()), device=self.env.device)
 
     def _follow_track(self) -> None:
@@ -139,21 +151,34 @@ class ADRStepperNode(IdempotentPrivilegedNode):
         self.local_increment.fill_(target)
         self._global_min_increment = self.local_increment.clone()
 
-    def _check_and_advance_adr(self) -> None:
+    def _check_and_advance_adr(self, env_ids: torch.Tensor | None) -> None:
         cfg = self.cfg
-        if self.mean_success is not None:
-            # Owned progressive state stepped at the last _get_dones - the
-            # end-of-episode value by construction. Re-resolving the
-            # stateless chain here instead would see the RESPAWNED object,
-            # since sources reset before the stepper in registration order.
-            success_flag = bool(self.mean_success.item() > cfg.success_for_adr)
+        if self.sustained_success is not None:
+            # Owned progressive state like mean_success below: the flag of
+            # the step that ended the episodes. Every rank counted the same
+            # pooled success, so all ranks are ready on the same reset.
+            ready = bool(self.sustained_success.item())
+            if ready and env_ids is not None and len(env_ids) != self.env.num_envs:
+                raise RuntimeError(
+                    "ADRStepperNode: sustained success ends every env's "
+                    f"episode at once, but this reset covers {len(env_ids)} "
+                    f"of {self.env.num_envs} envs"
+                )
         else:
-            success_flag = False
-        if (
-            self._step_since_last_change >= cfg.min_steps_for_dr_change
-            and success_flag
-            and self.local_increment == self._global_min_increment
-        ):
+            if self.mean_success is not None:
+                # Owned progressive state stepped at the last _get_dones - the
+                # end-of-episode value by construction. Re-resolving the
+                # stateless chain here instead would see the RESPAWNED object,
+                # since sources reset before the stepper in registration order.
+                success_flag = bool(self.mean_success.item() > cfg.success_for_adr)
+            else:
+                success_flag = False
+            ready = bool(
+                self._step_since_last_change >= cfg.min_steps_for_dr_change
+                and success_flag
+                and self.local_increment == self._global_min_increment
+            )
+        if ready:
             self._step_since_last_change = 0
             self._adr.increase_ranges(increase_counter=True)
             if self._event_manager is not None:

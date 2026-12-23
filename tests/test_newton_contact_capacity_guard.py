@@ -104,71 +104,84 @@ def test_newton_capacity_guard_needs_no_mesh_buffer_for_analytic_shapes() -> Non
 def test_newton_capacity_manager_rebinds_on_rebuild_without_duplicate_callbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from isaaclab_newton.physics.mjwarp_manager import NewtonMJWarpManager
+    from isaaclab_newton.physics import NewtonCfg
     from isaaclab_newton.physics.newton_manager import NewtonManager
 
     from dextrah.newton.capture import NewtonGraphSafeMJWarpManager as Manager
 
     pipeline = mesh_pipeline(8)
     replacement = mesh_pipeline(16)
-    monkeypatch.setattr(NewtonManager, "_collision_pipeline", pipeline)
-    monkeypatch.setattr(NewtonManager, "_state_force_callbacks", [])
-    monkeypatch.setattr(Manager, "_contact_capacity_guard", None)
-    monkeypatch.setattr(NewtonMJWarpManager, "_initialize_contacts", classmethod(lambda cls: None))
-    Manager._initialize_contacts()
-    Manager._initialize_contacts()
-    assert len(NewtonManager._state_force_callbacks) == 1
-    monkeypatch.setattr(NewtonManager, "_collision_pipeline", replacement)
-    Manager._initialize_contacts()
-    assert len(NewtonManager._state_force_callbacks) == 1
+    manager = Manager(NewtonCfg())
+    manager.backend = SimpleNamespace(
+        collision_pipeline=pipeline,
+        state_force_callbacks=[],
+        capture=None,
+        invalidate_graph=lambda: None,
+        device=wp.get_device("cpu"),
+        solver_ops=SimpleNamespace(check_step=lambda debug: None),
+    )
+    monkeypatch.setattr(NewtonManager, "initialize_solver", lambda self: None)
+    manager.initialize_solver()
+    manager.initialize_solver()
+    assert len(manager.backend.state_force_callbacks) == 1
+    manager.backend.collision_pipeline = replacement
+    manager.initialize_solver()
+    assert len(manager.backend.state_force_callbacks) == 1
     pipeline.narrow_phase.triangle_pairs_count.fill_(9)
     replacement.narrow_phase.triangle_pairs_count.fill_(16)
-    NewtonManager._state_force_callbacks[0](SimpleNamespace())
-    Manager._check_solver_status()
+    manager.backend.state_force_callbacks[0](replacement.model.state())
+    manager.check_step()
     replacement.narrow_phase.triangle_pairs_count.fill_(17)
-    NewtonManager._state_force_callbacks[0](SimpleNamespace())
+    manager.backend.state_force_callbacks[0](replacement.model.state())
     with pytest.raises(RuntimeError, match="peak 17 > capacity 16"):
-        Manager._check_solver_status()
-    Manager._solver_specific_clear()
-    Manager._check_solver_status()
+        manager.check_step()
+    manager.backend.collision_pipeline = None
+    manager.initialize_solver()
+    assert manager.backend.state_force_callbacks == []
+    manager.check_step()
 
 
 @pytest.mark.parametrize("collision_decimation", [0, 1])
 def test_newton_capacity_sees_each_collision_between_solver_substeps(
     monkeypatch: pytest.MonkeyPatch, collision_decimation: int
 ) -> None:
-    from isaaclab_newton.physics.mjwarp_manager import NewtonMJWarpManager
+    from isaaclab_newton.physics import NewtonCfg
+    from isaaclab_newton.physics.newton_backend import NewtonBackend
+    from isaaclab_newton.physics.newton_backend_cfg import NewtonBackendCfg
     from isaaclab_newton.physics.newton_manager import NewtonManager
 
     from dextrah.newton.capture import NewtonGraphSafeMJWarpManager as Manager
 
     pipeline = mesh_pipeline(8)
-    state = pipeline.model.state()
-    monkeypatch.setattr(NewtonManager, "backend", SimpleNamespace(state_0=state, control=None))
-    monkeypatch.setattr(NewtonManager, "_collision_pipeline", pipeline)
-    monkeypatch.setattr(NewtonManager, "_state_force_callbacks", [])
-    monkeypatch.setattr(NewtonManager, "_num_substeps", 4)
-    monkeypatch.setattr(NewtonManager, "_use_single_state", True)
-    monkeypatch.setattr(NewtonManager, "_needs_collision_pipeline", True)
-    monkeypatch.setattr(NewtonManager, "_collision_decimation", collision_decimation)
-    monkeypatch.setattr(NewtonManager, "_solver_dt", 1 / 480)
-    monkeypatch.setattr(Manager, "_contact_capacity_guard", None)
-    monkeypatch.setattr(NewtonMJWarpManager, "_initialize_contacts", classmethod(lambda cls: None))
-    monkeypatch.setattr(Manager, "_step_solver", classmethod(lambda cls, *args: None))
-    counts = iter([9, 4, 3])
+    cfg = NewtonCfg(use_cuda_graph=False, num_substeps=4, collision_decimation=collision_decimation)
+    manager = Manager(cfg)
+    backend = NewtonBackend(
+        NewtonBackendCfg(physics_cfg=cfg, device="cpu"), newton.ModelBuilder(), dt=1 / 120
+    )
+    manager.backend = backend
+    backend.collision_pipeline = pipeline
+    backend.contacts = pipeline.contacts()
+    backend.solver_ops = SimpleNamespace(
+        single_state=True,
+        pre_step=lambda state: None,
+        step=lambda *args, **kwargs: None,
+        post_step=lambda state: None,
+        check_step=lambda debug: None,
+    )
+    monkeypatch.setattr(NewtonManager, "initialize_solver", lambda self: None)
+    counts = iter([7, 9, 4, 3])
     monkeypatch.setattr(
         pipeline,
         "collide",
-        lambda *args: pipeline.narrow_phase.triangle_pairs_count.fill_(next(counts)),
+        lambda *args, **kwargs: pipeline.narrow_phase.triangle_pairs_count.fill_(next(counts)),
     )
-    Manager._initialize_contacts()
-    pipeline.narrow_phase.triangle_pairs_count.fill_(7)
-    Manager._run_solver_substeps(pipeline.contacts())
+    manager.initialize_solver()
+    backend.step()
     if collision_decimation == 0:
-        Manager._check_solver_status()
+        manager.check_step()
     else:
         with pytest.raises(RuntimeError, match="triangle_pairs peak 9 > capacity 8"):
-            Manager._check_solver_status()
+            manager.check_step()
         assert pipeline.narrow_phase.triangle_pairs_count.numpy()[0] == 3
 
 

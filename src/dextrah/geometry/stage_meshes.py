@@ -14,7 +14,7 @@ divides the body-frame query point by that scale and multiplies the
 distance back, so one mesh serves every scale; a non-uniform root scale
 has no scalar and is refused.
 
-Reads the live omni.usd stage by default; a composed ``Usd.Stage`` can be
+Reads Isaac Lab's current stage by default; a composed ``Usd.Stage`` can be
 passed instead (tests), and the distance node takes an injected mesh table
 for CPU tests.
 """
@@ -79,16 +79,16 @@ def collect_stage_meshes(
     ``meshes[mesh_index[i]]`` is the warp mesh of the geometry under
     ``prim_regex`` (``.*`` = env index) in env ``i``, in that root prim's
     unscaled local frame, and ``scale[i]`` the uniform scale the root is
-    spawned at. ``stage`` defaults to the live omni.usd stage."""
+    spawned at. ``stage`` defaults to Isaac Lab's current stage."""
     import warp as wp
     from pxr import Usd, UsdGeom
 
     from .prim_mesh import in_newton_convex_parts
 
     if stage is None:
-        import omni.usd
+        import isaaclab.sim as sim_utils
 
-        stage = omni.usd.get_context().get_stage()
+        stage = sim_utils.get_current_stage()
     xform_cache = UsdGeom.XformCache()
     kinds = ("Mesh", "Cube", "Sphere", "Cylinder", "Capsule", "Cone")
     unique: dict[str, int] = {}

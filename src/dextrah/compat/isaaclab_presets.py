@@ -4,8 +4,6 @@ import warnings
 from collections import deque
 from collections.abc import Mapping
 
-from dextrah.compat.isaaclab_cfg import HAS_ISAACLAB
-
 try:
     from isaaclab_tasks.utils import PresetCfg  # noqa: F401
     from isaaclab_tasks.utils.presets import MultiBackendRendererCfg  # noqa: F401
@@ -17,27 +15,15 @@ except ImportError:
         PresetCfg,
     )
 
-try:
-    from isaaclab_tasks.utils.preset_target import PresetTarget  # noqa: F401
-except ImportError:
-    if HAS_ISAACLAB:
-        raise
-
-    class PresetTarget:
-        @staticmethod
-        def all_legacy_aliases() -> dict[str, str]:
-            return dict(LEGACY_PRESET_ALIASES)
-
-
-# Isaac Lab's deprecated-to-canonical preset names (PresetTarget.legacy_aliases of
-# the physics and renderer targets), which a recorded run may still carry
+# Isaac Lab's deprecated-to-canonical preset names, which a recorded run may still carry
 # (``renderer=ovrtx_renderer``). The Kit-free resolver maps them exactly as the
-# native one does; a parity test keeps this table equal to Isaac Lab's.
+# native one does; parity tests exercise each alias through the native resolver.
 LEGACY_PRESET_ALIASES = {
     "newton": "newton_mjwarp",
     "kamino": "newton_kamino",
     "ovrtx_renderer": "ovrtx",
     "isaacsim_rtx_renderer": "isaacsim_rtx",
+    "newton_renderer": "newton_warp",
 }
 
 
@@ -96,11 +82,10 @@ def _resolve_active_presets_kit_free(
     cfg,
     selected=(),
     explicit=None,
-    root_path="",
     *,
     strict_explicit=True,
     consumed_selected=None,
-    typed_hits=None,
+    on_selected=None,
     consumed_explicit=None,
 ):
     """Kit-free stand-in for isaaclab_tasks' active-tree preset resolver, same selection
@@ -110,19 +95,19 @@ def _resolve_active_presets_kit_free(
     alternatives conflict), else ``default``. Only the chosen alternative is walked further.
     ``consumed_explicit`` / ``consumed_selected`` receive the keys and names that selected a
     preset, so a caller can tell selectors from scalar overrides; ``strict_explicit`` refuses
-    an explicit key that hit no preset. Legacy preset names map through
-    ``PresetTarget.all_legacy_aliases()`` where the native resolver maps them — the explicit
+    an explicit key that hit no preset. Legacy preset names map where the native resolver
+    maps them — the explicit
     name before its lookup (the refusal carries the rename hint when the canonical name is
     undeclared too) and every global — with the same FutureWarning. A global selector that
     no holder anywhere in the tree declares is refused by name here — the check Isaac Lab's
     hydra entry point makes against the whole preset table (inactive alternatives included)
     before resolving; a global that applies only to a branch the walk did not choose is
-    inert, as natively. Without Isaac Lab there is no PresetTarget registry, so
-    ``typed_hits`` stays untouched (typed-selector validation is Isaac-only)."""
+    inert, as natively. ``on_selected`` receives each chosen global name and value;
+    typed-selector classification remains the caller's responsibility."""
     explicit = {} if explicit is None else explicit
     consumed_explicit = set() if consumed_explicit is None else consumed_explicit
     consumed = set() if consumed_selected is None else consumed_selected
-    aliases = PresetTarget.all_legacy_aliases()
+    aliases = LEGACY_PRESET_ALIASES
     # the whole-tree table is read before the walk replaces holders with their choices
     known_names = _collect_preset_names(cfg) if selected else set()
 
@@ -164,6 +149,10 @@ def _resolve_active_presets_kit_free(
             value = alternatives[name]
             consumed.add(raw_name)
             consumed.add(name)
+            if on_selected is not None:
+                on_selected(raw_name, value)
+                if name != raw_name:
+                    on_selected(name, value)
             if match_name is not None and match_value is not value and match_value != value:
                 raise ValueError(
                     f"Conflicting global presets: '{match_name}' and '{name}' both define "
@@ -193,10 +182,10 @@ def _resolve_active_presets_kit_free(
         return value
 
     if isinstance(cfg, PresetCfg):
-        if root_path in explicit:
-            consumed_explicit.add(root_path)
-        cfg = resolve_chain(cfg, root_path or "<root>")
-    queue = deque([(root_path, cfg)])
+        if "" in explicit:
+            consumed_explicit.add("")
+        cfg = resolve_chain(cfg, "")
+    queue = deque([("", cfg)])
     visited = set()
     while queue:
         path, obj = queue.popleft()
@@ -239,7 +228,7 @@ def _resolve_presets_kit_free(cfg, selected=()):
     """Kit-free stand-in for isaaclab_tasks' ``resolve_presets``: every ``PresetCfg`` in the
     cfg tree becomes its selected (or ``default``) alternative, in place; the real
     implementation is preferred whenever isaaclab_tasks imports (see the guard below)."""
-    return _resolve_active_presets_kit_free(cfg, tuple(selected), {}, "", strict_explicit=False)
+    return _resolve_active_presets_kit_free(cfg, tuple(selected), {}, strict_explicit=False)
 
 
 # resolve_presets gets its OWN guard: it lives in isaaclab_tasks.utils.hydra,
@@ -251,23 +240,18 @@ try:
 except ImportError:
     resolve_presets = _resolve_presets_kit_free
 
-# The active-tree resolver and the typed-selector validator bind together:
-# only the native resolver records typed_hits, so a caller validates typed
-# selectors exactly when HAS_NATIVE_PRESET_RESOLVER says the native pair is
-# bound — not when HAS_ISAACLAB says the cfg classes exist (a host can have
-# those without the hydra extras). Native public composition reloads a
+# The active-tree resolver and type registry bind together: a host can have
+# cfg classes without the hydra extras. Native public task composition reloads a
 # registry task; deployment owns its fresh config instance, so the pinned
-# private pair is the integration point.
+# active-tree resolver is the integration point.
 try:
+    from isaaclab_tasks.utils.hydra import PresetTarget
     from isaaclab_tasks.utils.hydra import _resolve_active_presets as resolve_active_presets
-    from isaaclab_tasks.utils.hydra import _validate_typed_presets as validate_typed_presets
 
     HAS_NATIVE_PRESET_RESOLVER = True
 except ImportError:
     HAS_NATIVE_PRESET_RESOLVER = False
     resolve_active_presets = _resolve_active_presets_kit_free
 
-    def validate_typed_presets(
-        requested: dict[PresetTarget, set[str]], typed_hits: dict[str, set[PresetTarget]]
-    ) -> None:
-        raise RuntimeError("typed preset validation requires Isaac Lab")
+    class PresetTarget:
+        """Annotation stand-in when Isaac Lab's typed-selector registry is unavailable."""

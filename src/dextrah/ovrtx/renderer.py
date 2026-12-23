@@ -1,16 +1,21 @@
 """Pinned IsaacLab OVRTX renderer owning the visual-update adapter's lifetime."""
 
+from typing import TYPE_CHECKING
+
 from isaaclab_ov.renderers.ovrtx_renderer import OVRTXRenderer
 from isaaclab_ov.renderers.ovrtx_renderer_cfg import OVRTXRendererCfg
 
 from dextrah.ovrtx.scene_updates import OVRTXSceneUpdates
 
+if TYPE_CHECKING:
+    from isaaclab.sim import SimulationContext
+
 
 class DextrahOVRTXRenderer(OVRTXRenderer):
     """Own the sampler adapter alongside this renderer's scene bindings."""
 
-    def __init__(self, cfg: OVRTXRendererCfg) -> None:
-        super().__init__(cfg)
+    def __init__(self, cfg: OVRTXRendererCfg, *, sim: "SimulationContext") -> None:
+        super().__init__(cfg, sim=sim)
         self._scene_updates: OVRTXSceneUpdates | None = None
 
     @property

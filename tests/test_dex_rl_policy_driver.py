@@ -28,6 +28,7 @@ class _FakePolicyPlayer:
     def __init__(self, checkpoint_path, policy_cfg, *, device, num_envs):
         self.init_args = (checkpoint_path, policy_cfg, device, num_envs)
         self.policy = Mock()
+        self.policy.env_stated_values.return_value = {}
         self.policy.obs_specs = {
             "obs": SimpleNamespace(
                 shape=tuple(policy_cfg.get("expected_obs_shape", (6,))),
@@ -93,6 +94,7 @@ def _driver(
             },
             checkpoint_path="checkpoint.pth",
             device="cpu",
+            env_stated={},
         )
 
 
@@ -240,6 +242,7 @@ def test_cuda_chunk_replay_matches_eager_and_holds_between_decisions(
         policy_cfg={"action_chunk_size": chunk_size},
         checkpoint_path="unused",
         device="cuda",
+        env_stated={},
     )
     driver.capture(obs)
     driver.reset()
@@ -334,7 +337,54 @@ def test_dex_rl_driver_rejects_policy_observation_schema_mismatch(
             policy_cfg={"algorithm": "ppo", **policy_cfg},
             checkpoint_path="checkpoint.pth",
             device="cpu",
+            env_stated={},
         )
+
+
+@pytest.mark.parametrize("statements", [{}, {"palette": 19}])
+def test_driver_refuses_missing_or_mismatched_plan_statement_before_inference(statements):
+    class StatedPlayer(_FakePolicyPlayer):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.policy.env_stated_values.return_value = {"palette": (23, "the choice block holds")}
+
+        def predict(self, obs):
+            raise AssertionError("inference must not run with a mismatched choice identity")
+
+    with (
+        patch("dex_rl.utils.policy_player.PolicyPlayer", StatedPlayer),
+        pytest.raises(ValueError, match="palette"),
+    ):
+        DexRLPolicyDriver(
+            {"obs": torch.zeros(1, 6)}, 4, {}, "checkpoint.pth", "cpu", env_stated=statements
+        )
+
+
+def test_driver_refuses_a_plan_statement_the_checkpoint_has_no_identity_for():
+    class SilentPlayer(_FakePolicyPlayer):
+        def predict(self, obs):
+            raise AssertionError("inference must not run with an unchecked choice identity")
+
+    with (
+        patch("dex_rl.utils.policy_player.PolicyPlayer", SilentPlayer),
+        pytest.raises(ValueError, match=r"\['palette'\] have no policy identity"),
+    ):
+        DexRLPolicyDriver(
+            {"obs": torch.zeros(1, 6)}, 4, {}, "checkpoint.pth", "cpu", env_stated={"palette": 23}
+        )
+
+
+def test_driver_accepts_the_plan_statement_matching_the_checkpoint():
+    class StatedPlayer(_FakePolicyPlayer):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.policy.env_stated_values.return_value = {"palette": (23, "the choice block holds")}
+
+    with patch("dex_rl.utils.policy_player.PolicyPlayer", StatedPlayer):
+        driver = DexRLPolicyDriver(
+            {"obs": torch.zeros(1, 6)}, 4, {}, "checkpoint.pth", "cpu", env_stated={"palette": 23}
+        )
+    assert driver.forward({"obs": torch.zeros(1, 6)}).tolist() == [[1.0] * 4]
 
 
 def test_dex_rl_driver_rejects_action_shape_mismatch():
@@ -642,6 +692,7 @@ def test_real_cpu_lstm_checkpoint_runs_through_deployment_driver(
         policy_cfg=run_cfg,
         checkpoint_path=str(checkpoint),
         device="cpu",
+        env_stated={},
     )
     action = driver.forward(raw)
     player = PolicyPlayer(str(checkpoint), run_cfg, device="cpu", num_envs=1)

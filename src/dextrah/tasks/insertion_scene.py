@@ -128,6 +128,8 @@ class InsertionScene:
             (``scene_renderer_type``, None = headless), passed to the ``RobotRig``; the
             renderer also to the object source.
         joint_rand_lower / joint_rand_upper: per-joint reset bounds, or None.
+        ground_visible: whether the ``RobotRig``'s ground draws: False for a task whose
+            cameras render RGB.
         objects_dir / spawn_objects_per_env: the mesh library (None: the spec's USD is the
             object) and the env cfg's scene-setup mode (``objects.spawn_per_env``), passed to
             the object source.
@@ -201,6 +203,7 @@ class InsertionScene:
         renderer_type: str | None,
         joint_rand_lower: list[float] | None,
         joint_rand_upper: list[float] | None,
+        ground_visible: bool,
         objects_dir: str | None,
         spawn_objects_per_env: bool,
         world_yaml_name: str,
@@ -237,6 +240,7 @@ class InsertionScene:
             renderer_type=renderer_type,
             joint_rand_lower=joint_rand_lower,
             joint_rand_upper=joint_rand_upper,
+            ground_visible=ground_visible,
             sim_io=articulation_io,
         )
         self.ground, self.lighting, self.articulation = (

@@ -56,8 +56,9 @@ def _newton_refusal(case: TaskCase) -> str | None:
     """The build refusal a task meets under Newton, or None when Newton builds it: the
     PhysX-only TacMap sensor."""
     _, program = _build(case, 60, PhysxCfg)
-    if any(isinstance(node, SharpaTactileSourceNode) for node in program.graph.nodes.values()):
-        return "SharpaTactileSourceNode: no TactileSim for physics=newton"
+    for node in program.graph.nodes.values():
+        if isinstance(node, SharpaTactileSourceNode):
+            return f"{type(node).__name__}: no TactileSim for physics=newton"
     return None
 
 

@@ -152,7 +152,7 @@ class CheckpointMetadata:
 
 def plan_declaration_digest(g: Graph, plan_decl: Sequence[Process | ComplementProcess]) -> str:
     """The plan integrity stamp: a digest over the declared frozen-port ref
-    keys and every process's input port names.
+    keys, input port names and commanded choices' identities and statement keys.
 
     Written into each checkpoint sidecar by ``from_program`` and RE-COMPUTED
     at deploy from the running task's declaration — a mismatch means the
@@ -160,6 +160,7 @@ def plan_declaration_digest(g: Graph, plan_decl: Sequence[Process | ComplementPr
     serve it, and the deploy must refuse rather than fail weirdly.
     """
     import hashlib
+    import json
 
     from dextrah.program.contract import PlanHandle
 
@@ -175,6 +176,9 @@ def plan_declaration_digest(g: Graph, plan_decl: Sequence[Process | ComplementPr
             digest.update(plan.frozen_ref_key(proc, port).encode())
         for port in sorted(proc.inputs):
             digest.update(f"{proc.name}:{port}".encode())
+        for port, record in sorted(proc.commanded.items()):
+            identity = json.dumps((proc.name, port, record["digest"], record["stated_as"]))
+            digest.update(f"commanded:{identity}".encode())
     # scheme-prefixed: v1 digests (no prefix) included the sim complement
     # and cannot be recomputed at deploy — consumers refuse those
     return "v2:" + digest.hexdigest()[:16]

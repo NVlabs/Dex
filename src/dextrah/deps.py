@@ -27,6 +27,8 @@ _IMAGE = re.compile(r"[a-z0-9][a-z0-9.:/_-]*:[A-Za-z0-9_.-]+@sha256:[0-9a-f]{64}
 _REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # PEP 508's distribution name.
 _DIST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?")
+# PEP 685's normalized extra name.
+_EXTRA = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
 class IsaacSim(TypedDict):
@@ -38,7 +40,6 @@ class IsaacLab(TypedDict):
     url: str
     tag: str
     commit: str
-    install: str
     extras: list[str]
 
 
@@ -46,6 +47,7 @@ class Repo(TypedDict):
     name: str
     url: str
     ref: str
+    extras: list[str]
 
 
 class Deps(TypedDict):
@@ -119,7 +121,6 @@ def loads(text: str) -> Deps:
     lab = _table(data, "isaaclab", "")
     lab_url = _string(lab, "url", "isaaclab.")
     tag = _string(lab, "tag", "isaaclab.")
-    install = _string(lab, "install", "isaaclab.")
     extras = _strings(lab, "extras", "isaaclab.")
     commit = _string(lab, "commit", "isaaclab.")
     if not COMMIT.fullmatch(commit):
@@ -136,6 +137,11 @@ def loads(text: str) -> Deps:
         names.append(name)
         urls.append(_string(repo, "url", "repos[]."))
         refs.append(_string(repo, "ref", "repos[]."))
+        for extra in _strings(repo, "extras", "repos[]."):
+            if not _EXTRA.fullmatch(extra):
+                raise DepsError(
+                    f"deps.toml repo {name} extra {extra!r} is not a normalized extra name"
+                )
     if len(set(names)) != len(names):
         raise DepsError(f"deps.toml names a repo twice: {names}")
     # Every value that reaches a command (as an argument, or an option's value): none may start
@@ -145,7 +151,6 @@ def loads(text: str) -> Deps:
         "isaacsim.index": [index],
         "isaaclab.url": [lab_url],
         "isaaclab.tag": [tag],
-        "isaaclab.install": [install],
         "isaaclab.extras": extras,
         "pins": pins,
         "repos[].url": urls,
@@ -186,6 +191,8 @@ def shell_assignments(deps: Deps) -> str:
             array("PINS", deps["pins"]),
             array("REPO_NAMES", [r["name"] for r in deps["repos"]]),
             array("REPO_URLS", [r["url"] for r in deps["repos"]]),
+            # One word per repo: its extras joined as pip spells them, empty without any.
+            array("REPO_EXTRAS", [",".join(r["extras"]) for r in deps["repos"]]),
         ]
     )
 

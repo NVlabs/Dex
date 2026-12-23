@@ -33,7 +33,9 @@ from dextrah.deployment import camera_feeds, launch
 from dextrah.deployment.artifacts import ResolvedArtifacts, program_run, resolve_from_local_dir
 from dextrah.deployment.checkpoint_metadata import CheckpointMetadata
 from dextrah.deployment.manifest import DEPLOYMENT_MANIFEST_VERSION, DeploymentManifest
+from dextrah.deployment.program import feeds as program_feeds
 from dextrah.deployment.program import launch as program_launch
+from dextrah.deployment.program import sim_worker
 from dextrah.deployment.program.ports import PortSpec
 from dextrah.deployment.program.scaffold import program_scaffold
 from dextrah.deployment.program.sim_worker import plant_ports
@@ -50,6 +52,7 @@ from tests.conftest import (
     stand_in_run_tree_pins,
 )
 from tests.ports import OTHER_LOOPBACK, bindable, free_ports
+from tests.program.conftest import fake_env_for
 from tests.program.test_program_deploy_schema import DEPLOY_CASES, KA_LIFT, Head, _export
 from tests.recipe_paths import recipe_path
 from tests.test_launch_cmds import _args, _cfg, _with_viser
@@ -506,6 +509,7 @@ def _refusal(cfg: dict, plan: dict, **flags: object) -> str:
 def _retired_blocks() -> dict[str, object]:
     return {
         "adr_custom_cfg_dict": {"object_mass_scale": 1.0},
+        "foveated_supersampling": 2,
         "node_config_overrides": {"fabric": {"decimation": 2}},
         "sim": {"headless": False},
         "topology": "single",
@@ -847,9 +851,13 @@ CELL_CAMERAS = {
     },
 }
 # A task whose stream renders a different cell camera than its cell's row binds that port
-# here: the fisheye student's left stream is the center Basler.
+# here: the fixed-camera students' left stream is the center Basler, which the foveated
+# policy samples its image out of.
 TASK_CAMERAS = {
-    "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program": {"img_left_raw": "basler_center"},
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program": {"img_left_raw": "basler_center"},
+    "Dextrah-RizonSharpa-FixedCameraClutterLift-Program": {"img_left_raw": "basler_center"},
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": {"img_left_raw": "basler_center"},
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program": {"img_left_raw": "basler_center"},
 }
 
 
@@ -1606,6 +1614,87 @@ def test_refuse_zmq_camera_keys_that_are_not_the_plans_cell_cameras(
         )
 
 
+@pytest.fixture(scope="module")
+def gazed_head() -> Head:
+    case = next(case for case in DEPLOY_CASES if "Foveated" in case.id)
+    return _export(case)
+
+
+GAZED_CAMERA = "basler_center"
+
+
+def test_sim_plant_binds_the_lens_cameras_whole_frame_region(gazed_head: Head) -> None:
+    """The sim plant's camera region carries the lens's whole frame, as a robot's ZMQ port
+    does, and the instruction is the sim plant's to draw, on its stream region."""
+    name = f"program_lens_{uuid.uuid4().hex}"
+    bound = program_launch.bind_feeds(
+        gazed_head.plan,
+        name,
+        None,
+        None,
+        clock=time.time_ns,
+        bind_address=BIND,
+    )
+    try:
+        assert [(feed.ports, type(feed)) for feed in bound] == [
+            ((PORT.IMG_LEFT_RAW,), camera_feeds.ShmCameraFeed),
+            ((PORT.INSTRUCTION_INDEX,), program_feeds.ShmStreamFeed),
+        ]
+        region_name = sim_worker.region_name(name, PORT.IMG_LEFT_RAW)
+        camera = bound[0]
+        assert isinstance(camera, camera_feeds.ShmCameraFeed)
+        assert (camera.region, camera.hw) == (region_name, (1200, 1920))
+        assert bound[1].label == f"stream region '{name}_{PORT.INSTRUCTION_INDEX}'"
+    finally:
+        for feed in bound:
+            feed.close()
+
+
+def test_foveated_run_states_its_deployed_pooling_apart_from_its_traced_cameras(
+    gazed_head: Head,
+) -> None:
+    """Training's camera pools on ``pool_enabled`` and the policy's sampler on
+    ``pool_enabled_deploy``, both at the run's ``pool_res_mult``: neither takes the other's."""
+    stated = gazed_head.env.cfg.foveated_camera
+    nodes = gazed_head.program.graph.nodes
+    camera, sampler = nodes[NODE.FOVEATED_CAMERA].cfg, nodes[NODE.RETINA_SAMPLER].cfg
+    assert (camera.pool_enabled, camera.pool_res_mult) == (
+        stated.pool_enabled,
+        stated.pool_res_mult,
+    )
+    assert (sampler.pool_enabled, sampler.pool_res_mult) == (
+        stated.pool_enabled_deploy,
+        stated.pool_res_mult,
+    )
+    # The run traces one ray per sample and deploys pooled.
+    assert (camera.pool_enabled, sampler.pool_enabled, stated.pool_res_mult) == (False, True, 2)
+
+
+def test_foveated_run_forwards_nondefault_pooling_to_each_camera(gazed_head: Head) -> None:
+    cfg = gazed_head.case.cfg_factory()
+    cfg.foveated_camera.pool_enabled = True
+    cfg.foveated_camera.pool_enabled_deploy = False
+    cfg.foveated_camera.pool_res_mult = 3
+    program = cfg.build_program(fake_env_for(cfg))
+    nodes = program.graph.nodes
+
+    camera, sampler = nodes[NODE.FOVEATED_CAMERA].cfg, nodes[NODE.RETINA_SAMPLER].cfg
+    assert (camera.pool_enabled, camera.pool_res_mult) == (True, 3)
+    assert (sampler.pool_enabled, sampler.pool_res_mult) == (False, 3)
+
+
+def test_rs_sim_yaml_launches_the_foveated_run(gazed_head: Head, tmp_path: Path) -> None:
+    documented = yaml.safe_load((REPO_ROOT / "configs/deploy/program_rs_sim.yaml").read_text())
+    cfg = {
+        **documented,
+        **{
+            key: _program_cfg(tmp_path / "run")[key]
+            for key in ("wandb", "cache_root", "bind_address")
+        },
+    }
+    program_launch.program_refusals(cfg, _args(), gazed_head.plan)
+
+
 def test_mock_driver_has_no_prediction_head() -> None:
     driver = program_launch.MockDriver(PortSpec((1, 11), torch.float32), "cpu")
     assert driver.has_pred_obj is False
@@ -1935,17 +2024,27 @@ def _run_logged(command: list[str], log_path: Path, *, timeout: int = 600) -> st
     return output
 
 
+# A sim deploy template and the keys a launch here goes without. The KA template launches
+# every robot's head, so its KA cell goes: a sim launch without clients needs none.
+KA_SIM = ("program_ka_sim.yaml", ("cell",))
+# Without its cortex block the policy drives from the first tick.
+RS_SIM = ("program_rs_sim.yaml", ("cortex",))
+
+
 def _launch_run(
     run_dir: Path,
     directory: Path,
     *,
+    template: tuple[str, tuple[str, ...]],
     mock: bool,
     episodes: int | None,
     lockstep: str | None = None,
 ) -> dict[str, dict[str, int | dict[str, int]]]:
     plan = json.loads((run_dir / "deployment_plan.json").read_text())
-    cfg = yaml.safe_load((REPO_ROOT / "configs/deploy/program_ka_sim.yaml").read_text())
-    del cfg["cell"]  # the template's KA cell: a sim launch without clients needs none
+    name, without = template
+    cfg = yaml.safe_load((REPO_ROOT / "configs/deploy" / name).read_text())
+    for key in without:
+        del cfg[key]
     cfg["wandb"] = {"entity": "nvidia", "project": "local-smoke", "run": run_dir.name}
     cfg["cache_root"] = str(run_dir.parent)
     cfg["robot_shm"] = f"program_launch_{uuid.uuid4().hex}"
@@ -2099,13 +2198,13 @@ def test_pairing_oracle_refuses_a_broken_boundary(fault: str) -> None:
 def test_mock_launch_each_head(case: TaskCase, tmp_path: Path) -> None:
     head = _export(case)
     run_dir = _write_run(tmp_path, head, tree_pins=published_run_tree_pins)
-    _launch_run(run_dir, tmp_path, mock=True, episodes=2, lockstep="step")
+    _launch_run(run_dir, tmp_path, template=KA_SIM, mock=True, episodes=2, lockstep="step")
 
 
 @pytest.mark.gpu
 def test_mock_launch_defaults_to_free_running_plant(ka_head: Head, tmp_path: Path) -> None:
     run_dir = _write_run(tmp_path, ka_head, tree_pins=published_run_tree_pins)
-    _launch_run(run_dir, tmp_path, mock=True, episodes=2)
+    _launch_run(run_dir, tmp_path, template=KA_SIM, mock=True, episodes=2)
 
 
 def _train_smoke(root: Path, recipe: str, teacher: str | None = None) -> Path:
@@ -2143,7 +2242,27 @@ def test_real_student_smoke_trains_and_launches(tmp_path: Path) -> None:
         "kuka_allegro_lift_distill_stereo",
         teacher_artifacts.checkpoint,
     )
-    _launch_run(student, tmp_path, mock=False, episodes=None)
+    _launch_run(student, tmp_path, template=KA_SIM, mock=False, episodes=None)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "rizon_sharpa_clutter_lift_foveated_ppo",
+        "rizon_sharpa_clutter_lift_tactile_foveated_ppo",
+        "rizon_sharpa_clutter_lift_tactile_fixed_camera_ppo",
+    ],
+    ids=["foveated", "foveated-and-touch", "fixed-camera-and-touch"],
+)
+def test_real_clutter_smoke_trains_and_launches(recipe: str, tmp_path: Path) -> None:
+    """The foveated policy's own run deploys on the sim plant through the RS sim yaml: its
+    checkpoint drives the plant from the instruction and the foveated image, which the robot
+    process samples out of the plant's lens frame at the gaze the policy turns. A run of
+    either task with touch deploys through the same yaml, and the plant streams the hand's
+    TacMap maps too."""
+    run = _train_smoke(tmp_path / "clutter", recipe)
+    _launch_run(run, tmp_path, template=RS_SIM, mock=False, episodes=None)
 
 
 # ── c8: the mock launch with its clients and ZMQ cameras ─────────────────────────────────

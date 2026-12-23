@@ -1,11 +1,15 @@
 """Preserve saved environment settings across dex-rl runtime selection."""
 
+import ast
 from argparse import Namespace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import torch
 from dex_rl.utils import env as env_module
 from dex_rl.utils import seed as seed_module
+from dex_rl.utils.distributed import DistributedContext
 from dex_rl.utils.launch import setup_multi_gpu_args
 
 from dextrah.training import dex_rl_simulation as simulation_module
@@ -16,6 +20,89 @@ from dextrah.training.dex_rl_simulation import (
     seed_training_run,
     training_obs_groups,
 )
+
+
+@pytest.mark.parametrize(
+    "cli_device,resolved_device",
+    [(None, "cpu"), (None, "cuda:2"), ("cpu", "cpu"), ("cuda:1", "cuda:1"), ("cuda:0", "cuda:3")],
+)
+def test_single_gpu_training_uses_finalized_simulation_device(
+    monkeypatch: pytest.MonkeyPatch, cli_device: str | None, resolved_device: str
+) -> None:
+    path = Path(__file__).resolve().parents[1] / "scripts/rl/train.py"
+    tree = ast.parse(path.read_text())
+    main = next(
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"
+    )
+    distributed = next(
+        node
+        for node in main.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Name)
+        and node.test.id == "_is_multi_gpu"
+    )
+    selected_devices: list[str] = []
+    monkeypatch.setattr(torch.cuda, "set_device", selected_devices.append)
+    namespace = {
+        "_is_multi_gpu": False,
+        "args_cli": Namespace(device=cli_device),
+        "env_cfg": SimpleNamespace(sim=SimpleNamespace(device=resolved_device)),
+        "torch": torch,
+        "DistributedContext": DistributedContext,
+    }
+    # Exercise entrypoint wiring without starting the simulator or touching a CUDA device.
+    module = ast.Module(body=[distributed], type_ignores=[])
+    exec(compile(module, str(path), "exec"), namespace)
+
+    assert namespace["dist_ctx"].device == resolved_device
+    assert selected_devices == ([resolved_device] if resolved_device.startswith("cuda") else [])
+
+
+@pytest.mark.parametrize(
+    "cli_device,resolved_device",
+    [(None, "cpu"), (None, "cuda:2"), ("cpu", "cpu"), ("cuda:1", "cuda:1"), ("cuda:0", "cuda:3")],
+)
+def test_playback_policy_and_evaluation_use_resolved_simulation_device(
+    cli_device: str | None, resolved_device: str
+) -> None:
+    path = Path(__file__).resolve().parents[1] / "scripts/rl/play.py"
+    tree = ast.parse(path.read_text())
+    main = next(
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"
+    )
+
+    def launch(cfg: SimpleNamespace, args: Namespace) -> None:
+        cfg.sim.device = resolved_device
+
+    namespace = {
+        "args_cli": Namespace(device=cli_device),
+        "env_cfg": SimpleNamespace(sim=SimpleNamespace(device="cuda:0")),
+        "simulation_runtime": SimpleNamespace(launch=launch),
+    }
+    # Retain assignment order around runtime resolution without booting the simulator.
+    wiring = []
+    for node in main.body:
+        if isinstance(node, ast.Assign):
+            if any(
+                isinstance(target, ast.Name) and target.id == "device" for target in node.targets
+            ):
+                wiring.append(node)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            if ast.unparse(node.value.func) == "simulation_runtime.launch":
+                wiring.append(node)
+    exec(compile(ast.Module(body=wiring, type_ignores=[]), str(path), "exec"), namespace)
+
+    for consumer in ("PolicyPlayer", "run_evaluation"):
+        call = next(
+            node
+            for node in ast.walk(main)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == consumer
+        )
+        device_arg = next(keyword.value for keyword in call.keywords if keyword.arg == "device")
+        device = eval(compile(ast.Expression(device_arg), str(path), "eval"), namespace)
+        assert torch.device(device) == torch.device(resolved_device)
 
 
 def test_multi_gpu_resolves_env_on_the_rank_local_device(

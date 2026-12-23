@@ -21,6 +21,8 @@ from dextrah.geometry.transforms import (
     base_to_env_pose_xyzw,
     compose_transforms,
     pose_xyzw_from_transform,
+    quat_mul_xyzw,
+    rpy_to_quat_xyzw,
     transform_from_pose_xyzw,
 )
 from dextrah.physics.backend import PhysicsBackend
@@ -89,24 +91,75 @@ def camera_collision_specs(
     return specs
 
 
+# Every camera's near clipping plane [m]; its far plane is the stream's ``depth_clip_far``.
+NEAR_CLIP_M = 0.01
+
 # Modalities CameraSourceNodeCfg.data_types may request. RGB is emitted raw
 # (pre-preproc, ``img_{name}_raw`` BHWC uint8); depth is emitted policy-facing
 # (``depth_{name}`` BCHW float meters).
 _CAMERA_DATA_TYPES = ("rgb", "depth")
+# How a reset may draw a camera's mount (CameraSourceNode's docstring); a stream record and
+# the node cfg both refuse any other value.
+MOUNT_JITTER_MODES = ("parent_euler", "env_fixed_axes")
+
+
+def jittered_mount_poses(
+    position: torch.Tensor,
+    quat_xyzw: torch.Tensor,
+    pos_range_m: float,
+    rot_range_deg: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Draw a mount pose near each nominal one.
+
+    Each position coordinate moves by a uniform draw in ``[-pos_range_m, pos_range_m]``, and
+    the mount turns by roll, pitch and yaw about the frame's fixed axes, each uniform in
+    ``[-rot_range_deg, rot_range_deg]``.
+
+    Args:
+        position: Nominal positions [m], shape (n, 3).
+        quat_xyzw: The nominal orientation shared by every mount, shape (4,), in the frame
+            the positions are in.
+        pos_range_m: The largest move along each axis [m].
+        rot_range_deg: The largest turn about each axis [deg].
+
+    Returns:
+        Positions (n, 3) and orientations (n, 4), xyzw.
+    """
+    count = position.shape[0]
+    shift = pos_range_m * (2.0 * torch.rand(count, 3, device=position.device) - 1.0)
+    turn = math.radians(rot_range_deg) * (2.0 * torch.rand(count, 3, device=position.device) - 1.0)
+    jitter = rpy_to_quat_xyzw(turn[:, 0], turn[:, 1], turn[:, 2])
+    return position + shift, quat_mul_xyzw(jitter, quat_xyzw.expand(count, 4))
+
+
+class ImageSourceNode(IdempotentPrivilegedNode):
+    """A source of rendered frames: its sensor comes from a ``CameraSim`` and each frame it
+    reads costs a render.
+
+    The env turns its capture off on the control steps whose frames no decision reads
+    (``DESIGN.md``, decision observation cadence); the source then holds its last frames
+    while its live geometry follows the control state.
+    """
+
+    _capture_images = True
+
+    def set_image_capture(self, enabled: bool) -> None:
+        """Read the sensor's frames on the coming steps, or hold the last ones."""
+        self._capture_images = enabled
 
 
 class CameraSim(Protocol):
-    """The simulator side of ``CameraSourceNode``: the sensor, made once in
+    """The simulator side of an ``ImageSourceNode``: the sensor, made once in
     ``setup_scene``; every later pose write and frame read goes to the sensor it returns."""
 
-    def make_sensor(self, node: CameraSourceNode, camera_cfg: CameraCfg) -> Camera: ...
+    def make_sensor(self, node: ImageSourceNode, camera_cfg: CameraCfg) -> Camera: ...
 
 
 class IsaacCamera:
     """The default ``CameraSim``: the sensor class the cfg names — Isaac Lab's
     ``Camera`` for a fixed camera, ``MountedCamera`` for a link-mounted one."""
 
-    def make_sensor(self, node: CameraSourceNode, camera_cfg: CameraCfg) -> Camera:
+    def make_sensor(self, node: ImageSourceNode, camera_cfg: CameraCfg) -> Camera:
         return camera_cfg.class_type(camera_cfg)
 
 
@@ -124,7 +177,7 @@ def _measured_intrinsics(cfg: CameraSourceNodeCfg) -> np.ndarray:
     )[cfg.name]
 
 
-class CameraSourceNode(IdempotentPrivilegedNode):
+class CameraSourceNode(ImageSourceNode):
     """One Isaac tiled camera, RGB and/or depth, posed relative to one parent.
 
     Produces, for the camera ``cfg.name``:
@@ -163,11 +216,18 @@ class CameraSourceNode(IdempotentPrivilegedNode):
       live link pose on every refresh (the sensor's own pose read lags the
       render by a frame and costs a host sync).
 
-    Every reset jitters the local pose: uniform Euler ``xyz`` offsets
-    (degrees, numpy, drawn first) are added to the nominal angles and a
-    uniform translation (meters, torch, drawn second) to the nominal
-    translation in the parent frame; the jittered local pose then composes
-    on the parent. Frames refresh on the sim tick. At deployment, raw frames
+    Every reset jitters the mount as ``cfg.mount_jitter`` states:
+
+    * ``"parent_euler"`` — uniform Euler ``xyz`` offsets (degrees, numpy,
+      drawn first) are added to the nominal angles and a uniform translation
+      (meters, torch, drawn second) to the nominal translation in the parent
+      frame; the jittered local pose then composes on the parent.
+    * ``"env_fixed_axes"`` — the foveated training camera's draw
+      (``jittered_mount_poses``): the nominal env-local pose turns about the
+      env frame's fixed axes and shifts along them. A camera fixed in the
+      robot base frame only.
+
+    Frames refresh on the sim tick. At deployment, raw frames
     come from real cameras as external graph inputs in the same formats.
 
     The sensor comes from ``sim_io`` (a ``CameraSim``; None = the backend's, ``CAMERA_SIMS``).
@@ -209,10 +269,20 @@ class CameraSourceNode(IdempotentPrivilegedNode):
                     "world-parented; a camera's parent camera must be fixed in the robot base "
                     "frame (a camera on a moving camera is out of scope)"
                 )
+            if parent.cfg.mount_jitter == "env_fixed_axes":
+                raise ValueError(
+                    f"camera {name!r} is parented to camera {parent.cfg.name!r}, whose "
+                    "'env_fixed_axes' mount keeps no world pose for a camera to compose on"
+                )
         elif parent is not None:
             raise ValueError(
                 f"camera {name!r}: parent must be None (the robot base frame), a world-parented "
                 f"camera or the articulation with cfg.parent_link (got {type(parent).__name__})"
+            )
+        if cfg.mount_jitter == "env_fixed_axes" and parent is not None:
+            raise ValueError(
+                f"camera {name!r}: mount_jitter 'env_fixed_axes' jitters a camera fixed in the "
+                "robot base frame; this camera rides a parent camera"
             )
         self.env = env
         self._parent = parent
@@ -247,11 +317,6 @@ class CameraSourceNode(IdempotentPrivilegedNode):
         # camera at its last reset, which the cameras parented to it compose on
         self._world_pose: np.ndarray | None = None
         self._setup_done = False
-        self._capture_images = True
-
-    def set_image_capture(self, enabled: bool) -> None:
-        """Hold frames and masks while live camera geometry follows the control state."""
-        self._capture_images = enabled
 
     def reset_pose(self) -> torch.Tensor:
         """Copy the last reset pose for diagnostics, as (N, 7) XYZ metres / XYZW.
@@ -274,12 +339,13 @@ class CameraSourceNode(IdempotentPrivilegedNode):
 
     @property
     def world_pose(self) -> np.ndarray:
-        """The (N, 4, 4) float64 world pose (env origin included) of a world-parented camera
-        at its last reset — what the cameras fixed on it compose on."""
+        """The (N, 4, 4) float64 world pose (env origin included) of a world-parented
+        ``parent_euler`` camera at its last reset — what the cameras fixed on it compose on."""
         if self._world_pose is None:
             raise RuntimeError(
-                f"camera {self.cfg.name!r}: no world pose — the camera is not world-parented "
-                "or has not reset yet (a parent camera resets before its children)"
+                f"camera {self.cfg.name!r}: no world pose — the camera is not world-parented, "
+                "draws an 'env_fixed_axes' mount or has not reset yet (a parent camera resets "
+                "before its children)"
             )
         return self._world_pose
 
@@ -291,11 +357,6 @@ class CameraSourceNode(IdempotentPrivilegedNode):
         cfg = self.cfg
         own = cfg.rand_rot_range_deg != 0 or cfg.rand_pos_range_m != 0
         return own or (isinstance(self._parent, CameraSourceNode) and self._parent.randomized)
-
-    @property
-    def sensor(self) -> Camera:
-        """The Isaac camera sensor (the Newton visual randomization reads its renderer)."""
-        return self._camera
 
     @property
     def _sensor_key(self) -> str:
@@ -373,16 +434,18 @@ class CameraSourceNode(IdempotentPrivilegedNode):
                 focal_length=cfg.focal_length_mm,
                 focus_distance=400.0,
                 horizontal_aperture=cfg.horizontal_aperture_mm,
-                clipping_range=(0.01, cfg.depth_clip_far),
+                clipping_range=(NEAR_CLIP_M, cfg.depth_clip_far),
             ),
             width=cfg.img_width + 2 * self._render_padding,
             height=cfg.img_height,
             renderer_cfg=cfg.renderer_cfg,
         )
         camera_cfg.spawn.spawn_path = spawn_path
-        if (
-            isinstance(cfg.lens, OpenCvFisheyeLens)
-            and cfg.renderer_cfg.renderer_type == "newton_warp"
+        # Newton reads the fisheye lens from the cfg, and Isaac Lab authors the same cfg on
+        # the camera's prim, where OVRTX reads it; Isaac RTX takes the lens setup_scene authors.
+        if isinstance(cfg.lens, OpenCvFisheyeLens) and cfg.renderer_cfg.renderer_type in (
+            "newton_warp",
+            "ovrtx",
         ):
             from dextrah.sensors.newton_camera import configure_calibrated_camera
 
@@ -550,7 +613,10 @@ class CameraSourceNode(IdempotentPrivilegedNode):
         pos, quat = self.nominal_env_pose()
         nominal = torch.tensor((*pos, *quat), device=device, dtype=torch.float32)
         setattr(self, camera_transform_name(name), nominal.expand(n, -1).clone())
-        if self._parent is None:
+        if cfg.mount_jitter == "env_fixed_axes":
+            # the pose _jitter_about_env_axes remounts about; it keeps no world pose
+            self._nominal_env_pose_tensor = nominal
+        elif self._parent is None:
             # the env-local base frame, and the per-env WORLD pose (4x4) reset() maintains
             # and the child cameras compose on
             self._base_pos, self._base_quat = self._base_pose(torch.float32, device)
@@ -584,12 +650,23 @@ class CameraSourceNode(IdempotentPrivilegedNode):
         self._ensure_setup()
 
     def reset(self, env_ids: torch.Tensor | None = None) -> None:
-        """Jitter the camera's local pose within the cfg bounds and compose it on the parent."""
-        from scipy.spatial.transform import Rotation as R
-
+        """Jitter the camera's mount within the cfg bounds, as ``cfg.mount_jitter`` states."""
         self._ensure_setup()
         if env_ids is None:
             return
+        mount_jitter = self.cfg.mount_jitter
+        if mount_jitter == "parent_euler":
+            self._jitter_in_parent_frame(env_ids)
+        elif mount_jitter == "env_fixed_axes":
+            self._jitter_about_env_axes(env_ids)
+        else:
+            raise ValueError(f"camera {self.cfg.name!r}: mount_jitter {mount_jitter!r}")
+
+    def _jitter_in_parent_frame(self, env_ids: torch.Tensor) -> None:
+        """Jitter the ``env_ids`` cameras' local pose within the cfg bounds and compose it on the
+        parent."""
+        from scipy.spatial.transform import Rotation as R
+
         cfg = self.cfg
         device = self.info.device
         num_ids = len(env_ids)
@@ -643,6 +720,23 @@ class CameraSourceNode(IdempotentPrivilegedNode):
         )
         transform[env_ids, :3] = world_pos - env_origins
         transform[env_ids, 3:] = world_quat
+
+    def _jitter_about_env_axes(self, env_ids: torch.Tensor) -> None:
+        """Remount the ``env_ids`` cameras as the foveated training camera remounts its own:
+        ``jittered_mount_poses`` about the nominal env-local pose, at each env's origin. No world
+        pose is kept on the host: no camera may be parented to this one."""
+        cfg = self.cfg
+        env_origins = self.env.scene.env_origins[env_ids]  # (k, 3)
+        transform = getattr(self, camera_transform_name(cfg.name))
+        nominal = self._nominal_env_pose_tensor
+        world_pos, quat = jittered_mount_poses(
+            env_origins + nominal[:3], nominal[3:], cfg.rand_pos_range_m, cfg.rand_rot_range_deg
+        )
+        self._camera.set_world_poses(
+            positions=world_pos, orientations=quat, env_ids=env_ids, convention="ros"
+        )
+        transform[env_ids, :3] = world_pos - env_origins
+        transform[env_ids, 3:] = quat
 
     def refresh(self) -> None:
         """Read each requested modality; a link-mounted camera also publishes its pose.
@@ -755,7 +849,7 @@ class CameraSourceNodeCfg(NodeCfg):
     # Calibration image size (width, height), in pixels, for the measured K.
     intrinsics_source_resolution: tuple[int, int] | None
     # the projection about K (the cell camera's lens); an OpenCvFisheyeLens renders RGB only,
-    # on isaac_rtx or (fixed cameras) newton_warp
+    # on isaac_rtx or (fixed cameras) newton_warp and ovrtx
     lens: CameraLens
     depth_clip_far: float  # meters, USD far clip + depth clamp
     # Compiled from CameraStreamCfg.mask: DepthCameraMaskCfg.threshold_m passes through;
@@ -766,10 +860,13 @@ class CameraSourceNodeCfg(NodeCfg):
     # the camera's mounting flip, applied here to depth/mask and by the preprocessing node
     # to RGB: "none" | "rotate180"
     flip: str
-    # pose randomization bounds (on reset, in the parent frame)
+    # pose randomization bounds (on reset, in the frame mount_jitter names)
     rand_rot_range_deg: float
-    # Symmetric reset translation-jitter bound per axis in the parent frame.
+    # Symmetric reset translation-jitter bound per axis, in the frame mount_jitter names.
     rand_pos_range_m: float
+    # how a reset draws the mount within those bounds (the class docstring): "parent_euler"
+    # (in the parent frame) | "env_fixed_axes" (about the env frame's fixed axes)
+    mount_jitter: str
     # The env's resolved renderer; explicit None builds a headless graph, refusing sensor setup.
     renderer_cfg: RendererCfg | None
 
@@ -803,6 +900,17 @@ class CameraSourceNodeCfg(NodeCfg):
                 f"CameraSourceNodeCfg ({self.name!r}): flip {self.flip!r} not recognized; "
                 "expected 'none' or 'rotate180'"
             )
+        if self.mount_jitter not in MOUNT_JITTER_MODES:
+            raise ValueError(
+                f"CameraSourceNodeCfg ({self.name!r}): mount_jitter {self.mount_jitter!r} not "
+                f"recognized; expected one of {MOUNT_JITTER_MODES}"
+            )
+        if self.mount_jitter == "env_fixed_axes" and self.parent_link is not None:
+            raise ValueError(
+                f"CameraSourceNodeCfg ({self.name!r}): mount_jitter 'env_fixed_axes' jitters a "
+                "camera fixed in the robot base frame; this camera rides the link "
+                f"{self.parent_link!r}"
+            )
         intrinsics = None if self.intrinsic_matrix is None else {self.name: self.intrinsic_matrix}
         checked_camera_intrinsics(
             intrinsics,
@@ -828,7 +936,7 @@ class CameraSourceNodeCfg(NodeCfg):
 
 def require_fisheye_stream(cfg: CameraSourceNodeCfg) -> None:
     """Refuse the fisheye streams the camera node does not render: a modality but RGB, depth
-    masks, a renderer without a fisheye lens model, or a link-mounted camera on newton_warp."""
+    masks, a renderer without a fisheye lens model, or a link-mounted camera off isaac_rtx."""
     if cfg.data_types != ("rgb",) or cfg.mask_depth_threshold is not None:
         raise ValueError(
             f"{type(cfg).__name__} ({cfg.name!r}): a fisheye camera renders RGB only, without "
@@ -838,15 +946,15 @@ def require_fisheye_stream(cfg: CameraSourceNodeCfg) -> None:
     if cfg.renderer_cfg is None:
         return  # a headless graph renders nothing; sensor setup refuses it
     renderer_type = cfg.renderer_cfg.renderer_type
-    if renderer_type not in ("isaac_rtx", "newton_warp"):
+    if renderer_type not in ("isaac_rtx", "newton_warp", "ovrtx"):
         raise ValueError(
-            f"{type(cfg).__name__} ({cfg.name!r}): a fisheye camera renders on isaac_rtx or "
-            f"newton_warp, not {renderer_type!r}"
+            f"{type(cfg).__name__} ({cfg.name!r}): a fisheye camera renders on isaac_rtx, "
+            f"newton_warp or ovrtx, not {renderer_type!r}"
         )
-    if renderer_type == "newton_warp" and cfg.parent_link is not None:
+    if renderer_type != "isaac_rtx" and cfg.parent_link is not None:
         raise ValueError(
-            f"{type(cfg).__name__} ({cfg.name!r}): a newton_warp fisheye camera is fixed in the "
-            f"cell (got parent_link={cfg.parent_link!r})"
+            f"{type(cfg).__name__} ({cfg.name!r}): a {renderer_type} fisheye camera is fixed in "
+            f"the cell (got parent_link={cfg.parent_link!r})"
         )
 
 

@@ -45,6 +45,7 @@ from dextrah.adr.events import (
     CURRENT_RANGE_MATERIAL,
     is_isaac_material_randomizer,
     material_range_problems,
+    samples_material_ranges,
 )
 from dextrah.adr.ranges import is_adr_range, is_finite_real
 from dextrah.compat.isaaclab_cfg import (
@@ -136,7 +137,7 @@ _FROZEN_FLAG = "__frozen__"
 RETIRED_PHYSICS_FIELDS = frozenset({"physics_backend", "newton_profile"})
 # NewtonCfg carries manager import paths so the robot can reconstruct the cfg without
 # importing Isaac Lab. Program runs replace the stock manager with its graph-safe variant.
-MJWARP_MANAGER = "isaaclab_newton.physics.mjwarp_manager:NewtonMJWarpManager"
+NEWTON_MANAGER = "isaaclab_newton.physics.newton_manager:NewtonManager"
 GRAPH_SAFE_MANAGER = "dextrah.newton.capture:NewtonGraphSafeMJWarpManager"
 
 
@@ -367,10 +368,11 @@ class PhysicsDRCfg:
     material buckets once, at construction, and never reads the widened
     ranges, so ``assemble_runtime_cfg`` runs every such term on
     ``CurrentRangeRigidBodyMaterial`` (``adr/material_event.py``), which re-samples
-    them whenever the ADR stepper moves the ranges.
+    them whenever the ADR stepper moves the ranges. ``func`` is the term's callable, or its
+    ``"<module>:<name>"`` import path where the callable's module imports Isaac Lab.
     """
 
-    func: Callable[..., None]
+    func: str | Callable[..., None]
     # Scene entity name passed to the randomizer's SceneEntityCfg.
     asset: str
     params: dict[str, AdrRange | int | str]
@@ -554,6 +556,12 @@ class ProgramEnvCfg(DirectRLEnvCfg, CurriculumCfg):
         field."""
         raise NotImplementedError(f"{type(self).__name__} declares no spawns_objects_per_env")
 
+    def non_robot_action_dim(self) -> int:
+        """The width of the action's trailing part that the robot's action layout does not
+        cover, which the task's program consumes itself (a gaze, for one). The env's action
+        is the layout's width plus this. The base program takes none."""
+        return 0
+
     def post_clone_scene_nodes(self) -> tuple[NodeClass, ...]:
         """The scene node classes the task's program authors after cloning on every
         backend. Newton never sees such a prim, so ``validate_program_cfg`` refuses a
@@ -668,7 +676,7 @@ def _material_range_problems(
 ) -> list[str]:
     # ``terms`` start at the cfg's initial ranges (with_initial_ranges).
     problems = []
-    for name in _material_terms(terms):
+    for name in (name for name, term in terms.items() if samples_material_ranges(term.func)):
         for table, ranges in (
             ("physics_adr_initial_ranges", terms[name].params),
             ("physics_adr_ranges", final_ranges[name] if name in final_ranges else {}),
@@ -897,19 +905,18 @@ def derive_physics(cfg: ProgramEnvCfg) -> None:
 
 def _select_mjwarp_manager(physics: Any, selected: str) -> None:
     # Select by import path so the robot side reconstructs it without Isaac Lab:
-    # only the stock MJWarp manager (or the selected one, on the second run) may be
-    # replaced; NewtonCfg derives class_type in __post_init__, so both fields are
-    # written. Isaac Lab carries the paths as lazy ResolvableStrings that
+    # only the stock Newton manager (or the selected one, on the second run) may be
+    # replaced. The solver keeps its independent class_type. Isaac Lab carries
+    # the paths as lazy ResolvableStrings that
     # SimulationContext resolves, the Kit-free stubs as plain strings: the selected
     # path takes the field's own string type.
     manager = physics.class_type
-    if not isinstance(manager, str) or manager not in (MJWARP_MANAGER, selected):
+    if not isinstance(manager, str) or manager not in (NEWTON_MANAGER, selected):
         raise ValueError(
             f"sim.physics.class_type={manager!r}: the program env's {selected} replaces "
-            f"only the Newton MJWarp manager ({MJWARP_MANAGER})"
+            f"only the Newton manager ({NEWTON_MANAGER})"
         )
     replacement = type(manager)(selected)
-    physics.solver_cfg.class_type = replacement
     physics.class_type = replacement
 
 

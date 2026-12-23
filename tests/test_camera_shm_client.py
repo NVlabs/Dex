@@ -204,6 +204,20 @@ def test_unpublished_frame_or_busy_writer_returns_none(
         assert client.read() is None
 
 
+def test_reader_refuses_live_resolution_change(
+    region_path: Path, header: CameraHeader, pixels: np.ndarray
+) -> None:
+    publish(region_path, header, pixels)
+    with closing(CameraShmClient(region_name(region_path), 2, 4)) as client:
+        assert client.read() is not None
+        header.color_width = 2
+        header.color_height = 1
+        header.color_data_size = 6
+        publish(region_path, header, pixels[:1, :2])
+        with pytest.raises(ValueError, match="changed from 4x2 to 2x1"):
+            client.read()
+
+
 def test_reader_accepts_wrapped_sequence_and_frame_number(
     region_path: Path, header: CameraHeader, pixels: np.ndarray
 ) -> None:

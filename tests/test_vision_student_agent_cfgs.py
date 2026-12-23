@@ -16,10 +16,9 @@ ENVS = REPO_ROOT / "src" / "dextrah" / "envs"
 PARTS = ("color", "motion_blur", "background")
 # The depth student sees no RGB, so every part is off.
 DEPTH_CFGS = {Path("src/dextrah/envs/kuka_allegro/lift/agents/dex_rl_dagger_depth_cfg.yaml")}
-# The fisheye wrist stream renders no depth to mask, so that student leaves background
-# replacement off, and so does the Droid lift student, as the existing Droid students trained.
+# The Droid lift student leaves background replacement off, as the existing Droid students
+# trained.
 NO_BACKGROUND_CFGS = DEPTH_CFGS | {
-    Path("src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_dagger_fisheye_wrist_cfg.yaml"),
     Path("src/dextrah/envs/droid/lift/agents/dex_rl_dagger_cfg.yaml"),
 }
 
@@ -39,7 +38,7 @@ VISION_STUDENT_CFGS = _student_cfgs()
 
 
 def test_glob_finds_the_committed_vision_student_cfgs() -> None:
-    assert len(VISION_STUDENT_CFGS) == 9, sorted(VISION_STUDENT_CFGS)
+    assert len(VISION_STUDENT_CFGS) == 8, sorted(VISION_STUDENT_CFGS)
     assert NO_BACKGROUND_CFGS <= set(VISION_STUDENT_CFGS)
 
 

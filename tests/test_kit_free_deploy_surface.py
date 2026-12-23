@@ -105,10 +105,12 @@ assert env.cfg.renderer_cfg.renderer_type == "isaac_rtx"
 # resolver takes the same call and resolves the active tree in place.
 from dextrah.compat.isaaclab_presets import HAS_NATIVE_PRESET_RESOLVER, resolve_active_presets
 assert not HAS_NATIVE_PRESET_RESOLVER
+cfgs = {"env": cfg}
 assert resolve_active_presets(
-    cfg, (), {}, root_path="env", strict_explicit=False,
-    consumed_explicit=set(), typed_hits={},
-) is cfg
+    cfgs, (), {}, strict_explicit=False,
+    consumed_explicit=set(), on_selected=None,
+) is cfgs
+assert cfgs["env"] is cfg
 assert not isinstance(cfg.renderer_cfg, PresetCfg), type(cfg.renderer_cfg)
 # a SERVED run's recorded configuration replays Kit-free as well: the
 # robot host has no native active-tree resolver, so the saved tokens go
@@ -216,7 +218,8 @@ for renderer in (None, "ovrtx", "newton_renderer"):
     env = program_scaffold(task, "cpu", overrides)
     physics = env.cfg.sim.physics
     capture = "dextrah.newton.capture:NewtonGraphSafeMJWarpManager"
-    assert physics.class_type == physics.solver_cfg.class_type == capture, physics.class_type
+    assert physics.class_type == capture, physics.class_type
+    assert physics.solver_cfg.class_type == "isaaclab_newton.physics.mjwarp_solver:MJWarpSolver"
 assert "dextrah.newton.capture" not in sys.modules
 print("KIT-FREE-NEWTON-SCAFFOLD-OK")
 """
@@ -239,6 +242,29 @@ def test_newton_capture_renderers_scaffold_without_isaaclab():
     )
 
 
+def test_native_physics_configs_do_not_require_the_retired_package_alias() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+sys.modules["isaaclab_physx"] = None
+from dextrah.compat import isaaclab_cfg
+from isaaclab_isaacsim.physics import PhysxCfg
+from isaaclab_isaacsim.renderers import IsaacRtxRendererCfg
+assert isaaclab_cfg.HAS_ISAACLAB
+assert isaaclab_cfg.PhysxCfg is PhysxCfg
+assert isaaclab_cfg.IsaacRtxRendererCfg is IsaacRtxRendererCfg
+""",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_partial_isaaclab_install_does_not_silently_stub_physics():
     result = subprocess.run(
         [
@@ -250,13 +276,13 @@ import sys
 from dextrah.compat import isaaclab_cfg
 assert isaaclab_cfg.HAS_ISAACLAB
 for name in list(sys.modules):
-    if name == "isaaclab_physx" or name.startswith("isaaclab_physx."):
+    if name == "isaaclab_isaacsim" or name.startswith("isaaclab_isaacsim."):
         del sys.modules[name]
-sys.modules["isaaclab_physx"] = None
+sys.modules["isaaclab_isaacsim"] = None
 try:
     importlib.reload(isaaclab_cfg)
 except ImportError as exc:
-    assert "isaaclab_physx" in str(exc), str(exc)
+    assert "isaaclab_isaacsim" in str(exc), str(exc)
 else:
     raise AssertionError("Partial IsaacLab install silently substituted physics stubs")
 """,
@@ -481,7 +507,8 @@ def _public_names(module: str, kit_free: bool, native_flag: str) -> list[str]:
     assert result.returncode == 0, (
         f"{module} kit_free={kit_free}\nstdout: {result.stdout[-800:]}\nstderr: {result.stderr[-2500:]}"
     )
-    return json.loads(result.stdout.rsplit("NAMES ", 1)[1])
+    # Native libraries may flush their startup banners after Python's JSON line.
+    return json.loads(result.stdout.rsplit("NAMES ", 1)[1].splitlines()[0])
 
 
 # the compat package and isaaclab_cfg take their native branch when Isaac Lab's cfg classes
@@ -587,7 +614,7 @@ def test_no_kit_free_task_cfg_tree_holds_a_minted_stub():
     assert result.returncode == 0, (
         f"stdout: {result.stdout[-800:]}\nstderr: {result.stderr[-2500:]}"
     )
-    report = json.loads(result.stdout.rsplit("STUB-WALK ", 1)[1])
+    report = json.loads(result.stdout.rsplit("STUB-WALK ", 1)[1].splitlines()[0])
     assert {LIFT_STUDENT, RS_STUDENT} <= set(report["constructed"]), report["blocked"]
     held = {task: paths for task, paths in report["constructed"].items() if paths}
     assert held == {}, (
@@ -606,7 +633,7 @@ def test_stub_walk_reports_a_cfg_tree_that_holds_a_minted_stub():
     )
     result = _stub_walk([LIFT_STUDENT], unmirror)
     assert result.returncode == 0, result.stderr[-2500:]
-    report = json.loads(result.stdout.rsplit("STUB-WALK ", 1)[1])
+    report = json.loads(result.stdout.rsplit("STUB-WALK ", 1)[1].splitlines()[0])
     assert report["constructed"] == {LIFT_STUDENT: ["robot_cfg.spawn (UsdFileCfg)"]}
 
 

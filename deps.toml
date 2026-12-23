@@ -3,9 +3,9 @@
 # on `image` (src/dextrah/osmo/entry.sh), clones the [[repos]] and installs them with the pins;
 # src/dextrah/deps.py reads it.
 
-python = "3.12"  # Isaac Sim 6.2 is built for Python 3.12
+python = "3.12"  # Isaac Sim 6.3 is built for Python 3.12
 
-# The CUDA runtime the Isaac Sim 6.2 stack ships needs at least this driver on every GPU.
+# The CUDA runtime the Isaac Sim 6.3 stack ships needs at least this driver on every GPU.
 nvidia_driver_min = "580.65.06"
 
 # Installed in the same `uv pip install` as the repositories, so they resolve together.
@@ -14,30 +14,34 @@ pins = [
   "wandb>=0.29,<0.30",  # wandb minor releases remove APIs the training code calls
 ]
 
-# Isaac Lab's public container image of this stack (Isaac Sim 6.2.0.0 and Isaac Lab v3.0.0 in
+# Isaac Lab's public container image of this stack (Isaac Sim 6.3.0.0 and Isaac Lab v3.1.0 in
 # the venv /opt/isaaclab-venv, Isaac Lab at /workspace/isaaclab), by digest: a tag can be re-pushed.
 # https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-lab
-image = "nvcr.io/nvidia/isaac-lab:3.0.0@sha256:f70acc9ed3bc3fc67099a0c5715379c432cc9965623cabbaf54f74599997e245"
+image = "nvcr.io/nvidia/isaac-lab:3.1.0@sha256:ebb5720b0da15bd47cc579541c08b05ec37fd7c82a19a91bb5e5ad4114dce478"
 
 [isaacsim]
-requirement = "isaacsim[all,extscache]==6.2.0.0"
+requirement = "isaacsim[all,extscache]==6.3.0.0"
 index = "https://pypi.nvidia.com"
 
 [isaaclab]
 url = "https://github.com/isaac-sim/IsaacLab.git"
-tag = "v3.0.0"
-commit = "e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4"
-install = "mimic,teleop,visualizer"  # isaaclab.sh's `all` without the RL framework extras
-extras = ["ov[ovrtx]"]  # each installed by its own isaaclab.sh --install
+tag = "v3.1.0"
+commit = "ea68a5be7af4e4bc6d8f9d8d24f51c2a189af278"
+# The optional dependency groups of Isaac Lab's lock the README syncs, each one `--extra`.
+extras = ["isaacsim", "sb3", "skrl", "rl-games", "rsl-rl", "ovrtx", "fovi", "video"]
 
 # Cloned beside this checkout and installed editable with it.
 # `ref` is a branch: the repo's release branch. An OSMO submission pins each to the commit the branch is at when it submits.
+# `extras` are the repo's optional dependency groups the install selects: dex-rl's `language`
+# holds the clutter lift's instruction text encoder.
 [[repos]]
 name = "fabrics-sim"
 url = "https://github.com/NVlabs/Fabrics.git"
-ref = "release/1.0.0"
+ref = "release/1.1.0"
+extras = []
 
 [[repos]]
 name = "dex-rl"
 url = "https://github.com/NVlabs/DexRL.git"
-ref = "release/1.0.0"
+ref = "release/1.1.0"
+extras = ["language"]

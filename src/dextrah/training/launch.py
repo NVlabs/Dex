@@ -125,6 +125,7 @@ provenance: config from the recipe, code SHAs from the snapshot.
 
 import argparse
 import base64
+import importlib
 import os
 import posixpath
 import re
@@ -168,7 +169,9 @@ REPO_ROOT = checkout_root()
 RECIPE_DIR = REPO_ROOT / "configs" / "train"
 
 # Hydra keys --smoke shrinks to the smoke env count, matched on their last segment.
-_SMOKE_SHRINK_KEYS = ("minibatch_size", "batch_size")
+# micro_batch_size cuts a minibatch into equal parts, so it shrinks with it: at the smoke's
+# size a minibatch is one part.
+_SMOKE_SHRINK_KEYS = ("minibatch_size", "micro_batch_size", "batch_size")
 # Recipe keys the launcher consumes itself; everything else renders as a flag.
 _RECIPE_KEYS = ("hydra_args", "mounts", "stages", "assets")
 # Keys inside a ``stages:`` entry that are not training flags.
@@ -954,6 +957,9 @@ def build_command(
         from dex_rl.utils.launch import build_train_parser
 
         selected, _ = build_train_parser().parse_known_args(cmd)
+        # An external task module may register the algorithm the recipe names.
+        if selected.task_module:
+            importlib.import_module(selected.task_module)
         cls = get_algorithm_class(selected.algorithm)
         if num_gpus > 1 and not getattr(cls, "supports_distributed_resume", True):
             raise RecipeError(

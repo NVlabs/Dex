@@ -28,7 +28,7 @@ from ._core import (
     Ref,
     TensorRef,
 )
-from ._graph import Graph, build, external, pin, touch, unpin
+from ._graph import Graph, StandIn, build, external, pin, stand_in, touch, unpin
 from ._node import IdempotentStatefulNode, InertNode, Node, NodeCfg, ProgressiveStatefulNode, Tick
 from ._program import Program
 
@@ -51,12 +51,14 @@ __all__ = [
     "Program",
     "ProgressiveStatefulNode",
     "Ref",
+    "StandIn",
     "TensorRef",
     "Tick",
     "build",
     "capture_tick",
     "external",
     "pin",
+    "stand_in",
     "touch",
     "unpin",
 ]

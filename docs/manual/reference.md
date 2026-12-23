@@ -56,7 +56,8 @@ A machine YAML states `wandb` (the run), `plant`, `device`, `robot_shm`,
 `cameras` and `bind_address`, the interface every socket of the deployment
 binds. `cache_root` points run resolution at a local directory of runs instead
 of W&B, and `cell` names the robot's profile, held against the run's plan
-before anything starts. The launcher refuses a key outside its known set by name
+before anything starts. The sim plant draws a foveated run's instruction with
+each episode. The launcher refuses a key outside its known set by name
 ([`program/launch.py`](../../src/dextrah/deployment/program/launch.py)), and
 [DEPLOYMENT.md](../../src/dextrah/deployment/DEPLOYMENT.md) documents each one.
 

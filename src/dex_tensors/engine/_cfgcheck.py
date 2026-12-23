@@ -48,7 +48,7 @@ import dataclasses
 import types
 import typing
 
-try:  # only its Required/NotRequired/ReadOnly markers, which Python 3.10's typing lacks
+try:  # only its ReadOnly marker, which typing lacks before Python 3.13
     import typing_extensions
 except ImportError:
     typing_extensions = None
@@ -117,7 +117,7 @@ def _typeddict_hints(td: type) -> tuple[dict[str, object], frozenset[str]]:
                 required.add(key)
             elif marker in _NOT_REQUIRED:
                 required.discard(key)
-        # Python 3.10's get_type_hints leaves typing_extensions' markers on the item hint.
+        # get_type_hints leaves typing_extensions' ReadOnly on the item hint before Python 3.13.
         hints = {key: _unqualified(hint)[0] for key, hint in plain.items()}
         cached = _typeddict_cache[td] = (hints, frozenset(required))
     return cached
@@ -198,7 +198,7 @@ def _check_hint(hint: object, seen: set[int]) -> None:
         collections.abc.Sequence,
     ):
         for arg in args:
-            if arg is not Ellipsis and arg != ():  # tuple[X, ...]; tuple[()] before 3.11
+            if arg is not Ellipsis:  # tuple[X, ...]
                 _check_hint(arg, seen)
         return
     if origin in (list, set, frozenset):
@@ -265,7 +265,7 @@ def conforms(value: object, hint: object) -> bool:
             return all(conforms(v, args[0]) for v in value)
         if hint is typing.Tuple:  # bare: any tuple
             return True
-        if not args or args == ((),):  # tuple[()]: () from Python 3.11, ((),) before
+        if not args:  # tuple[()]
             return value == ()
         return len(value) == len(args) and all(conforms(v, a) for v, a in zip(value, args))
     if origin in (list, set, frozenset):

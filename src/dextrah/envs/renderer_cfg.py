@@ -24,7 +24,7 @@ class DextrahRendererCfg(MultiBackendRendererCfg):
     default: IsaacRtxRendererCfg = _DEXTRAH_ISAAC_RTX_RENDERER_CFG
     isaacsim_rtx: IsaacRtxRendererCfg = _DEXTRAH_ISAAC_RTX_RENDERER_CFG
     rtx: IsaacRtxRendererCfg = _DEXTRAH_ISAAC_RTX_RENDERER_CFG
-    newton_renderer: DextrahNewtonWarpRendererCfg = DextrahNewtonWarpRendererCfg()
+    newton_warp: DextrahNewtonWarpRendererCfg = DextrahNewtonWarpRendererCfg()
     # Dextrah supplies the scene-to-OVRTX adapter behind the shared renderer interface.
     ovrtx: OVRTXRendererCfg = OVRTXRendererCfg(
         class_type="dextrah.ovrtx.renderer:DextrahOVRTXRenderer"

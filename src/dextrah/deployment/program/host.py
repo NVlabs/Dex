@@ -12,9 +12,11 @@ gets an operator buffer seeded from the plan's ``default``.
 Modes come from the ``Sourced`` ports: every source name is a mode, and a port a mode does not
 name stays on its ``initial`` source. A mode that selects a port's wired source runs the
 policy — the observations, the driver's forward, ``pre_physics_step`` (the action memory and
-one fabric wave) — and resolves every plan output. A mode on operator sources pins the
-operator buffers on the ports' wired refs and steps only the graph's fabric node, resolving
-the outputs of the processes that read the ``Sourced`` ports. ``home`` (when the plan declares
+one fabric wave) — and resolves every plan output but a network input that reads a
+stand-in's substitute, which stays as the decision read it (``decision_reads``). A mode on
+operator sources pins the operator buffers on the ports' wired refs and steps only the graph's
+fabric node, resolving the outputs of the processes that read the ``Sourced`` ports and each
+stand-in's substitute. ``home`` (when the plan declares
 ``home_target``) is the cortex mode with the fabric's arm attractors on joint space; every
 other mode keeps them on the commanded pose. Entering a policy mode starts an episode.
 The host boots the source mode its caller names (``boot``): the launcher boots ``policy``. The
@@ -45,8 +47,14 @@ from dextrah.deployment.program.scaffold import (
     nominal_speed_refusals,
     resolve_frozen_statics,
 )
-from dextrah.deployment.program.schema import REEXPORT, load_plan, verify_plan_digest
+from dextrah.deployment.program.schema import (
+    REEXPORT,
+    load_plan,
+    verify_commanded_inputs,
+    verify_plan_digest,
+)
 from dextrah.program.contract import PORT, SOURCE, FabricHandle
+from dextrah.program.deploy import wired_downstream
 from dextrah.program.obs_layout import check_observation_contract, validate_observation_catalog
 
 if TYPE_CHECKING:
@@ -54,7 +62,7 @@ if TYPE_CHECKING:
     from os import PathLike
     from types import SimpleNamespace
 
-    from dex_tensors.engine import ExternalInput, TensorRef
+    from dex_tensors.engine import ExternalInput, Graph, TensorRef
 
     from dextrah.deployment.checkpoint_metadata import CheckpointMetadata
     from dextrah.deployment.policy_driver import DeploymentPolicyDriver
@@ -171,8 +179,8 @@ class ProgramRobotHost:
                 ``home``; the launcher passes ``SOURCE.POLICY``.
 
         Raises:
-            PlanSchemaError: the plan fails the schema, or its digest is not the running
-                declaration's.
+            PlanSchemaError: the plan fails the schema, or its commanded inputs or digest
+                differ from the running declaration's.
             ValueError: checkpoint observation metadata is missing, malformed or differs
                 from the completed policy contract; a nominal speed is outside its declared range or lacks bounds;
                 the plan lacks a nominal the task declares, or its tactile record is
@@ -203,6 +211,7 @@ class ProgramRobotHost:
         for name, proc in procs.items():
             check_plan_nominals(program.deployment_plan, proc["frozen_nominals"], name)
         check_plan_tactile(program.deployment_plan, self.plan)
+        verify_commanded_inputs(self.plan, program.deployment_plan)
         verify_plan_digest(
             self.plan, plan_declaration_digest(program.graph, program.deployment_plan)
         )
@@ -336,9 +345,22 @@ class ProgramRobotHost:
             )
         self._fabric = FabricHandle.resolve(program).node
         nodes = graph.nodes
-        every_output = _reads(
-            nodes, {key for proc in procs.values() for key in proc["outputs"].values()}
-        )
+        outputs = {key for proc in procs.values() for key in proc["outputs"].values()}
+        # A control that reuses its decision's action resolves none of the network's inputs, as
+        # a training env that observes at decision steps resolves none: an encoder among them
+        # would otherwise run on every control. Only the acting process's own are left: what
+        # another robot process puts out is resolved on every control, a channel or not.
+        (actor,) = actors
+        channels = {graph.ref_key(ref) for ref in observations[POLICY_GROUP].values()}
+        elsewhere = {
+            key for name, proc in procs.items() if name != actor for key in proc["outputs"].values()
+        }
+        network_inputs = channels.intersection(procs[actor]["outputs"].values()) - elsewhere
+        control_outputs = _reads(nodes, outputs - network_inputs)
+        decision_outputs = _reads(nodes, decision_reads(graph, outputs, network_inputs))
+        # Outside the policy the sample still follows the frames, at the look the policy
+        # left, for an operator's view of what the policy would see.
+        substitutes = _reads(nodes, {scope.substitute_key for scope in graph.stand_ins()})
         fabric_outputs = _reads(
             nodes,
             {
@@ -371,11 +393,13 @@ class ProgramRobotHost:
             key = self._compute_key(mode)
             self._ticks[key] = (
                 tuple(
-                    self._policy_tick(touched, every_output, offset)
+                    self._policy_tick(
+                        touched, decision_outputs if offset == 0 else control_outputs, offset
+                    )
                     for offset in range(self.driver.action_chunk_size)
                 )
                 if mode.runs_policy
-                else (self._operator_tick(touched, fabric_outputs),)
+                else (self._operator_tick(touched, fabric_outputs + substitutes),)
             )
         # the outputs are the running code's buffers: they must be the ones the plan recorded
         for name in procs:
@@ -471,7 +495,8 @@ class ProgramRobotHost:
         return self.output(PORT.JOINT_POS_TARGET), self.output(PORT.JOINT_VEL_TARGET)
 
     def output(self, port: str) -> torch.Tensor:
-        """The raw buffer of a robot process's output port, as the last tick left it.
+        """The raw buffer of a robot process's output port, as the last tick left it: a
+        policy observation's as the last decision left it, when a decision spans several ticks.
 
         Raises:
             ValueError: no robot process declares the port.
@@ -649,6 +674,19 @@ def _operator_ports(
     return frozenset(
         port for port, source in sources.items() if "." not in sourced[port]["sources"][source]
     )
+
+
+def decision_reads(graph: Graph, outputs: set[str], network_inputs: set[str]) -> set[str]:
+    """The output ref keys a decision's tick resolves after its action.
+
+    Every output, except a network input that reads a stand-in's substitute: the substitute
+    samples a frame where the policy looks, and the action moves the look, so the sample and
+    its readers would rerun on the frame the decision already used, for no action. The
+    decision's resolve stands, as the network read it.
+    """
+    roots = [scope.substitute_key.rpartition(".")[0] for scope in graph.stand_ins()]
+    sampled = wired_downstream(graph, roots)
+    return outputs - {key for key in network_inputs if key.rpartition(".")[0] in sampled}
 
 
 def _reads(nodes: Mapping[str, Any], keys: set[str]) -> list[tuple[Any, str]]:

@@ -15,7 +15,6 @@ def test_calibrated_newton_fisheye_rays_reproject_to_every_sensor_pixel() -> Non
     from isaaclab.sim import PinholeCameraCfg
     from isaaclab_newton.renderers import NewtonWarpRendererCfg
     from isaaclab_newton.renderers.newton_warp_renderer import RenderData
-    from newton._src.sensors.warp_raytrace.utils import Utils
 
     from dextrah.robots.rizon_sharpa.camera_calibration import (
         BASLER_CENTER_DISTORTION_COEFFICIENTS,
@@ -33,16 +32,15 @@ def test_calibrated_newton_fisheye_rays_reproject_to_every_sensor_pixel() -> Non
         cfg, matrix, OpenCvFisheyeLens(BASLER_CENTER_DISTORTION_COEFFICIENTS, 190.0)
     )
     assert renderer_cfg.class_type == cfg.renderer_cfg.class_type == original_class
-    utils = Utils(SimpleNamespace(device=wp.get_device("cpu")))
     render_data = SimpleNamespace(
         _distortion=cfg.spawn.distortion,
-        newton_sensor=SimpleNamespace(utils=utils),
+        device=wp.get_device("cpu"),
         width=width,
         height=height,
     )
     rays = RenderData._build_distortion_rays(render_data)
-    assert rays.shape == (1, height, width, 2)
-    values = rays.numpy()[0]
+    assert rays.shape == (height, width, 1, 2)
+    values = rays.numpy()[:, :, 0]
     np.testing.assert_array_equal(values[:, :, 0], 0.0)
     directions = values[:, :, 1].astype(np.float64)
     np.testing.assert_allclose(np.linalg.norm(directions, axis=-1), 1.0, atol=2e-7)
@@ -54,7 +52,7 @@ def test_calibrated_newton_fisheye_rays_reproject_to_every_sensor_pixel() -> Non
     scale = radius / np.hypot(x, y)
     assert z[-1, 0] > 0.0, "the calibrated rearward corner must survive"
     cfg.spawn.distortion.max_fov = math.pi
-    clipped = RenderData._build_distortion_rays(render_data).numpy()[0, :, :, 1]
+    clipped = RenderData._build_distortion_rays(render_data).numpy()[:, :, 0, 1]
     np.testing.assert_array_equal(clipped[-1, 0], 0.0)
     u = matrix[0, 0] * x * scale + matrix[0, 2]
     v = -matrix[1, 1] * y * scale + matrix[1, 2]

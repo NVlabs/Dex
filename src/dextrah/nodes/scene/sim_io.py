@@ -101,8 +101,8 @@ def hull_mesh_colliders(spawn: Any) -> None:
     )
 
 
-def ensure_env_object_xforms(num_envs: int) -> None:
-    """Pre-author ``env_K/object`` as a def Xform on every env.
+def ensure_env_object_xforms(num_envs: int, name: str) -> None:
+    """Pre-author ``env_K/<name>`` as a def Xform on every env.
 
     Workaround for an upstream IsaacLab 3.0 ``cloner.usd_replicate``
     bug with depth-4 destinations (``env_K/object/grasp_object``):
@@ -111,11 +111,15 @@ def ensure_env_object_xforms(num_envs: int) -> None:
     (an ``IsDefined``-filtered ``Usd.PrimRange``) treats as opaque —
     silently dropping every descendant. Pre-creating the wrapper as a
     defined Xform sidesteps it. Drop once the upstream fix lands.
+
+    Args:
+        num_envs: How many envs to author it on.
+        name: The wrapper prim's name under each env.
     """
     import isaaclab.sim as sim_utils
 
     for k in range(num_envs):
-        sim_utils.create_prim(f"/World/envs/env_{k}/object", "Xform")
+        sim_utils.create_prim(f"/World/envs/env_{k}/{name}", "Xform")
 
 
 class AuthoredAfterClone:

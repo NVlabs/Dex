@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 # robot process) never imports dextrah.adr.material_event, which imports Isaac Lab,
 # so the cfg is the same on every host.
 CURRENT_RANGE_MATERIAL = "dextrah.adr.material_event:CurrentRangeRigidBodyMaterial"
+# The material term of a rigid object collection, which Isaac Lab's randomizer refuses; an
+# import path for the same reason.
+COLLECTION_MATERIAL = "dextrah.adr.collection_material_event:CurrentRangeCollectionMaterial"
 ISAAC_MATERIAL_RANDOMIZER = "randomize_rigid_body_material"
 # Where that randomizer comes from: Isaac Lab defines it in mdp.events and
 # re-exports it from mdp; without Isaac Lab, the compat stub mints it, a new
@@ -62,6 +65,13 @@ def is_isaac_material_randomizer(func: str | Callable[..., object]) -> bool:
     else:
         module, name = getattr(func, "__module__", None), getattr(func, "__name__", None)
     return name == ISAAC_MATERIAL_RANDOMIZER and module in _ISAAC_MATERIAL_MODULES
+
+
+def samples_material_ranges(func: str | Callable[..., object]) -> bool:
+    """Whether an event term's func samples the material ranges (``material_range_problems``):
+    Isaac Lab's randomizer, which the program env runs as ``CURRENT_RANGE_MATERIAL``, or a
+    collection's ``COLLECTION_MATERIAL``."""
+    return func == COLLECTION_MATERIAL or is_isaac_material_randomizer(func)
 
 
 def material_range_problems(label: str, ranges: Mapping[str, object]) -> list[str]:

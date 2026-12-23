@@ -1,6 +1,7 @@
 """CPU checks for the renderer-owned scene-update adapter's lifetime."""
 
 import importlib.util
+import inspect
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import pytest
 @pytest.fixture
 def renderer(monkeypatch):
     class UpstreamRenderer:
-        def __init__(self, cfg):
+        def __init__(self, cfg, *, sim):
             self.events = []
 
         def close(self):
@@ -35,7 +36,7 @@ def renderer(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "OVRTXSceneUpdates", FakeSceneUpdates)
-    return module.DextrahOVRTXRenderer(None)
+    return module.DextrahOVRTXRenderer(None, sim=None)
 
 
 def test_scene_updates_constructs_adapter_lazily_once(renderer):
@@ -81,3 +82,18 @@ def test_ovrtx_preset_selects_scene_update_owner(selector: str) -> None:
     assert cfg.renderer_cfg.renderer_type == "ovrtx"
     # The sim resolves this string only when it builds the renderer, on a GPU host.
     assert string_to_callable(cfg.renderer_cfg.class_type) is DextrahOVRTXRenderer
+
+
+def test_renderer_is_constructed_as_the_installed_renderer_is() -> None:
+    """The sim constructs the class the cfg names with the installed renderer's arguments."""
+    OVRTXRenderer = pytest.importorskip("isaaclab_ov.renderers.ovrtx_renderer").OVRTXRenderer
+
+    from dextrah.ovrtx.renderer import DextrahOVRTXRenderer
+
+    def parameters(renderer: type) -> list[tuple[str, int]]:
+        return [
+            (name, parameter.kind)
+            for name, parameter in inspect.signature(renderer.__init__).parameters.items()
+        ]
+
+    assert parameters(DextrahOVRTXRenderer) == parameters(OVRTXRenderer)

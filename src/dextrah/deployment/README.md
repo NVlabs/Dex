@@ -128,7 +128,7 @@ fabric seeded from measured joints, and a plan with no `policy` source is refuse
 | `program/launch.py` | The program half of the launcher and the robot process |
 | `program/host.py`, `program/robot_loop.py` | `ProgramRobotHost` and its tick loop |
 | `program/sim_worker.py` | Program sim plant (Isaac Lab physics + SHM) |
-| `program/schema.py`, `program/scaffold.py`, `program/feeds.py`, `program/ports.py` | Plan schema checks, the Kit-free cfg rebuild, TacMap feed, port specs |
+| `program/schema.py`, `program/scaffold.py`, `program/feeds.py`, `program/ports.py` | Plan schema checks, the Kit-free cfg rebuild, the TacMap, stream-region and foveated-image feeds, port specs |
 | `play_robot.py` | Sensor budgets and the SHM attach the robot process uses |
 | `policy_driver.py` | `DexRLPolicyDriver`: capture-ready policy inference (static buffers, mu-only) |
 | `play_viser.py`, `viser_scene.py`, `viser_streams.py` | Browser observer and latest-wins debug streams |

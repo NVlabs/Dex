@@ -42,6 +42,8 @@ class SuccessChain:
         truncate_on_success: whether a success truncation ends the episode.
         episode_timeout: the episode-state node's timeout signal.
         mean_success: the curriculum's Feedback onto the success metric.
+        non_finite: a ``NonFiniteStateNode``'s flag ``(N,)``, which terminates its envs
+            beside the bounds check; None for a task that builds no such guard.
     """
 
     def __init__(
@@ -56,6 +58,7 @@ class SuccessChain:
         truncate_on_success: bool,
         episode_timeout: Ref,
         mean_success: Feedback,
+        non_finite: Ref | None = None,
     ) -> None:
         if not isinstance(workspace, TableWorkspace):
             raise TypeError(
@@ -93,6 +96,7 @@ class SuccessChain:
             out_of_bounds=self.out_of_bounds.out_of_bounds,
             episode_timeout=episode_timeout,
             success_truncated=self.success_trunc.success_truncated,
+            non_finite=non_finite,
         )
 
     def step(self) -> None:

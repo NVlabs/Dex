@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from dextrah.nodes.camera_rig import (
     DepthCameraMaskCfg,
     camera_delay_cfgs,
+    renders_rgb,
     stream_frames,
 )
 from dextrah.nodes.delay import delayed
@@ -29,7 +30,6 @@ from dextrah.program.contract import (
     mask_port,
     raw_image_port,
 )
-from dextrah.sensors.camera import CameraRecord
 
 from .observations.images import ImagePreprocNodeCfg
 
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from dextrah.nodes.fixture import FixtureSourceNode
     from dextrah.nodes.scene.articulation import ArticulationSourceNode
     from dextrah.nodes.scene.camera import CameraSim
+    from dextrah.sensors.camera import CameraRecord
 
 
 class Vision:
@@ -110,31 +111,9 @@ class Vision:
         self.masks: dict[str, Ref] = {}
         self.camera_records: dict[str, CameraRecord] = {}
         self.camera_pairs: list[tuple[str, str]] = []
-        poses = rig.nominal_poses
         for name, stream in cameras.items():
-            source = self.cameras[name]
             if "rgb" in stream.data_types:
-                cfg = source.cfg
-                link, pos, quat = poses[name]
-                self.camera_records[raw_image_port(name)] = CameraRecord(
-                    stream=name,
-                    cell_camera=stream.camera,
-                    mounted=link is not None,
-                    link=link,
-                    pos=list(pos),
-                    quat_xyzw=list(quat),
-                    height=cfg.img_height,
-                    width=cfg.img_width,
-                    intrinsic_matrix=None
-                    if cfg.intrinsic_matrix is None
-                    else [list(row) for row in cfg.intrinsic_matrix],
-                    intrinsics_source_resolution=None
-                    if cfg.intrinsics_source_resolution is None
-                    else list(cfg.intrinsics_source_resolution),
-                    focal_length_mm=cfg.focal_length_mm,
-                    horizontal_aperture_mm=cfg.horizontal_aperture_mm,
-                    **cfg.lens.record_fields(),
-                )
+                self.camera_records[raw_image_port(name)] = rig.camera_record(name)
                 if stream.pair_with is not None:
                     self.camera_pairs.append(
                         (raw_image_port(stream.pair_with), raw_image_port(name))
@@ -149,7 +128,7 @@ class Vision:
                     self.masks[mask_port(name)] = frames[mask_port(name)]
             if "depth" in stream.data_types:
                 self.images[depth_port(name)] = frames[depth_port(name)]
-        if not self.raw_images:
+        if not renders_rgb(cameras):
             # Depth depends on geometry, so a depth-only rig needs no recoloring.
             return
         vr_cfg = VisualRandomizationNodeCfg(
@@ -161,6 +140,10 @@ class Vision:
             randomize_board_materials=randomize_board_materials,
             num_adr_increments=num_adr_increments,
             renderer_type=None if renderer_cfg is None else renderer_cfg.renderer_type,
+            # The students' rigs author the one dome light every env shares, its textures
+            # as pinned.
+            dome_light_per_env=False,
+            dome_light_texture_width_px=None,
         )
         if renderer_cfg is not None:
             vr_cfg.validate_renderer(renderer_cfg.renderer_type, node_name="visual_randomization")

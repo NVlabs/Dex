@@ -66,17 +66,13 @@ HOST_BY_NATURE: dict[str, dict[str, str]] = {
             "the one-time USD pose write of the first reset bakes env origins into the initial "
             f"camera pose; {USD_WRITE}"
         ),
-        f"{SCENE}/camera.py:CameraSourceNode.reset": f"USD camera-pose writes; {USD_WRITE}",
+        f"{SCENE}/camera.py:CameraSourceNode._jitter_in_parent_frame": f"USD camera-pose writes; {USD_WRITE}",
         f"{SCENE}/visual_randomization.py:VisualRandomizationNode.reset": (
             f"the per-prim USD material loop runs over host env ids and a host ADR increment; {USD_WRITE}"
         ),
         f"{SCENE}/visual_randomization.py:VisualRandomizationNode._newton_visible_shapes_by_env": (
             "the one-time grouping of the renderer's visible shapes by env reads the Newton "
             f"model's shape_world / shape_flags arrays; {NEWTON_FIRST_RESET}"
-        ),
-        f"{SCENE}/visual_randomization.py:VisualRandomizationNode._ensure_newton_adr_initialized": (
-            "the one-time download of the Newton texture-id table into the host mirror the "
-            f"reset passes edit and upload whole; {NEWTON_FIRST_RESET}"
         ),
     },
     "os_environ": {},

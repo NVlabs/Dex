@@ -15,12 +15,14 @@ from dextrah.assets.kuka_allegro.kuka_allegro import KUKA_ALLEGRO_CFG
 from dextrah.compat.isaaclab_cfg import (
     ArticulationCfg,
     InteractiveSceneCfg,
+    PresetCfg,
     SceneEntityCfg,
     SimulationCfg,
     configclass,
     mdp,
 )
 from dextrah.compat.isaaclab_presets import resolve_presets
+from dextrah.envs.dex_program_env import DexProgramEnv
 from dextrah.envs.kuka_allegro.lift.program_env_cfg import (
     DextrahKukaAllegroLiftProgramEnvCfg,
 )
@@ -48,6 +50,7 @@ from dextrah.envs.rizon_sharpa.cspace_reposing.program_env_cfg import (
 )
 from dextrah.program import registry
 from dextrah.program.obs_layout import ObsLayout, ObsPart, RoleObs
+from dextrah.robots.base import RobotProfile, create_action_layout
 from dextrah.robots.kuka_allegro.profile import KUKA_ALLEGRO_PROFILE_CFG
 from tests.program.cfg_snapshot import CFG_CLASSES
 from tests.program.conftest import registered_program_task_ids
@@ -190,17 +193,18 @@ def test_newton_selects_the_graph_safe_manager_for_every_renderer(renderer: str)
     validate_program_cfg(cfg)
     assemble_runtime_cfg(cfg)
     physics = cfg.sim.physics
-    for class_type in (physics.class_type, physics.solver_cfg.class_type):
-        assert isinstance(class_type, ResolvableString) and class_type == GRAPH_SAFE_MANAGER
-        assert string_to_callable(class_type).__name__ == "NewtonGraphSafeMJWarpManager"
+    assert isinstance(physics.class_type, ResolvableString)
+    assert physics.class_type == GRAPH_SAFE_MANAGER
+    assert string_to_callable(physics.class_type).__name__ == "NewtonGraphSafeMJWarpManager"
+    assert string_to_callable(physics.solver_cfg.class_type).__name__ == "MJWarpSolver"
     assert physics.to_dict()["class_type"] == GRAPH_SAFE_MANAGER
 
 
 @pytest.mark.parametrize("renderer", ["isaacsim_rtx", "ovrtx"])
-def test_the_program_manager_replaces_only_the_mjwarp_manager(renderer):
+def test_the_program_manager_replaces_only_the_newton_manager(renderer):
     cfg = resolve_stated(DextrahKukaAllegroLiftProgramEnvCfg(), "newton_mjwarp", renderer)
-    cfg.sim.physics.class_type = "isaaclab_newton.physics.newton_manager:NewtonManager"
-    with pytest.raises(ValueError, match="replaces only the Newton MJWarp manager"):
+    cfg.sim.physics.class_type = "other.physics:Manager"
+    with pytest.raises(ValueError, match="replaces only the Newton manager"):
         validate_program_cfg(cfg)
 
 
@@ -706,6 +710,17 @@ def test_freeze_guards_the_cfg_and_its_records_only():
     )
 
 
+def _is_preset_of_knob_records(value: object) -> bool:
+    if not isinstance(value, PresetCfg):
+        return False
+    # The underscored fields are the preset's alias bookkeeping, not choices.
+    choices = [name for name in type(value).__dataclass_fields__ if not name.startswith("_")]
+    return all(
+        getattr(value, name) is None or isinstance(getattr(value, name), KnobRecord)
+        for name in choices
+    )
+
+
 @pytest.mark.parametrize("task", registered_program_task_ids())
 def test_every_knob_record_refuses_an_undeclared_name_and_freezes_with_the_cfg(task: str) -> None:
     import gymnasium as gym
@@ -717,7 +732,8 @@ def test_every_knob_record_refuses_an_undeclared_name_and_freezes_with_the_cfg(t
         if isinstance(getattr(cfg, name), KnobRecord)
     }
     # Every builder knob record is a KnobRecord: a dextrah configclass field
-    # that is not one is a record the freeze would miss.
+    # that is not one is a record the freeze would miss. A preset field holds one
+    # record per choice, each of them a KnobRecord (or None, the choice of no record).
     unguarded = sorted(
         name
         for name in type(cfg).__dataclass_fields__
@@ -725,6 +741,7 @@ def test_every_knob_record_refuses_an_undeclared_name_and_freezes_with_the_cfg(t
         and is_dataclass(getattr(cfg, name))
         and type(getattr(cfg, name)).__module__.startswith("dextrah.envs.")
         and name != "renderer_cfg"
+        and not _is_preset_of_knob_records(getattr(cfg, name))
     )
     assert not unguarded, f"{task}: records outside KnobRecord: {unguarded}"
     assert records, f"{task} holds no knob record"
@@ -740,6 +757,22 @@ def test_every_knob_record_refuses_an_undeclared_name_and_freezes_with_the_cfg(t
         with pytest.raises(FrozenInstanceError, match=field):
             setattr(record, field, getattr(record, field))
         assert "__frozen__" not in cfg.to_dict()[name]
+
+
+@pytest.mark.parametrize("extra_dims", [0, 2])
+def test_env_action_is_the_robot_layout_plus_the_programs_own_dims(extra_dims):
+    @configclass
+    class ExtraActionProgramCfg(MinimalProgramCfg):
+        def non_robot_action_dim(self) -> int:
+            return extra_dims
+
+    cfg = resolve_presets(ExtraActionProgramCfg())
+    profile = RobotProfile(cfg.profile_cfg)
+    profile.load_urdf()
+    # MinimalProgramCfg names no PROGRAM: construction stops at build_program, before Kit.
+    with pytest.raises(ValueError, match="declares no PROGRAM"):
+        DexProgramEnv(cfg)
+    assert cfg.action_space == create_action_layout(profile).total_dim + extra_dims
 
 
 def test_frozen_cfg_still_accepts_construction_and_runtime_writes():

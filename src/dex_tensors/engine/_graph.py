@@ -19,6 +19,7 @@ finalize — there is no run-time edge inference.
 from __future__ import annotations
 
 import contextlib
+import inspect
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
@@ -38,6 +39,7 @@ from ._core import (
     OutTensor,
     Ref,
     TensorRef,
+    is_binding,
 )
 
 if TYPE_CHECKING:
@@ -76,6 +78,8 @@ class _NodeState:
         "step_count",
         "refresh_sources",
         "pins",
+        "substitutes",
+        "stand_in_kind",
     )
 
     def __init__(
@@ -93,6 +97,103 @@ class _NodeState:
         self.step_count = 0
         self.refresh_sources = []  # TensorRefs wired via refresh_on=
         self.pins = {}  # attr -> tensor override (graph.pin)
+        self.substitutes = None  # (StandIn, attr): this node's output is a scope's substitute
+        self.stand_in_kind = kind  # a training shell's real class kind (its own kind is inert)
+
+
+class StandIn:
+    """One stand-in scope: deployable nodes that a training-only output serves in training.
+
+    Opened by ``stand_in()``. The nodes made in the scope form a chain that ends in one
+    ``substitute`` output. In training, the ``served`` output, made before the scope,
+    takes the substitute's place; a deployment runs the chain and never the served node.
+    The served producer must be outside every stand-in scope; scopes cannot serve each other.
+
+    Two dependency views follow, both explicit:
+
+    - Execution, in a build without ``deploy``: the scope's nodes are registered with their
+      wiring but never constructed (inert shells, see ``InertNode``), and a read of
+      ``substitute`` resolves ``served``, its per-env shape and dtype checked once against
+      the scope's. A raw ``Graph.buffer`` read of ``substitute`` is ``served``'s buffer, and
+      a ``pin``, ``touch`` or ``unpin`` of it invalidates ``served``'s readers. A pin of it
+      carries the scope's per-env shape and dtype, and ``served``'s shape once that exists.
+    - Deployment, ``Graph.reads``: every node's wiring as written, so a reader of
+      ``substitute`` depends on the chain and never on ``served``. A deploy build constructs
+      the scope's members as any build does and checks ``substitute`` against the same
+      shape and dtype at its first resolve; ``served``'s node is never a member of one.
+    """
+
+    def __init__(
+        self, graph: Graph, served: TensorRef, shape: tuple[int, ...], dtype: torch.dtype
+    ) -> None:
+        self._graph = graph
+        self._served = served
+        self.shape = shape
+        self.dtype = dtype
+        self._members: list[_NodeState] = []
+        self._substitute: TensorRef | None = None
+        self._checked = False
+
+    def substitute(self, ref: TensorRef) -> None:
+        """Name the scope's output that ``served`` stands in for while training.
+
+        Raises:
+            GraphError: called twice, ``ref`` is not an output of a node made in this scope,
+                or that node is not stateless: a stand-in serves a pure function of its
+                inputs, which owns no state the served output could not carry.
+        """
+        graph = self._graph
+        if self._substitute is not None:
+            raise GraphError(
+                f"stand-in for {self.served}: substitute() already named "
+                f"{graph.ref_key(self._substitute)}; a scope substitutes one output"
+            )
+        if not isinstance(ref, TensorRef):
+            raise GraphError(f"substitute() expects a node output, got {type(ref).__name__}")
+        state = graph._by_node[ref.node]
+        if state not in self._members:
+            raise GraphError(
+                f"stand-in for {self.served}: {graph.ref_key(ref)} is not an output of a node "
+                f"made in the scope"
+            )
+        if state.stand_in_kind != "stateless":
+            raise GraphError(
+                f"stand-in for {self.served}: {state.name} is {state.stand_in_kind}; the "
+                f"substitute's producer must be stateless (a Node)"
+            )
+        state.substitutes = (self, ref.attr)
+        self._substitute = ref
+
+    @property
+    def served(self) -> str:
+        """The served output, ``'node.attr'``."""
+        return self._graph.ref_key(self._served)
+
+    @property
+    def substitute_key(self) -> str:
+        """The substitute output, ``'node.attr'``."""
+        if self._substitute is None:
+            raise GraphError(f"stand-in for {self.served}: no substitute() named yet")
+        return self._graph.ref_key(self._substitute)
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        """The names of the nodes made in the scope, in build order."""
+        return tuple(state.name for state in self._members)
+
+    def _check(self, value: torch.Tensor, key: str) -> torch.Tensor:
+        if not self._checked:
+            self._require(value, key)
+            self._checked = True
+        return value
+
+    def _require(self, value: torch.Tensor, key: str) -> None:
+        if tuple(value.shape[1:]) != self.shape or value.dtype != self.dtype:
+            raise GraphError(
+                f"stand-in: {key} is per-env {tuple(value.shape[1:])}/{value.dtype}; "
+                f"the scope declares {self.shape}/{self.dtype}, which {self.served} and "
+                f"{self.substitute_key} must both carry"
+            )
 
 
 class Graph:
@@ -122,6 +223,8 @@ class Graph:
         self._programs: WeakSet[Program] = WeakSet()
         self._captures: WeakSet[CapturedTick] = WeakSet()
         self._capture_devices: set[torch.device] = set()
+        self._stand_in: StandIn | None = None  # the open stand_in() scope
+        self._stand_ins: list[StandIn] = []
 
     # ── capture: registration & declarations ────────────────────────────
 
@@ -134,6 +237,11 @@ class Graph:
         if kind is None:
             raise GraphError(f"{cls.__name__} does not declare a node kind")
         self._check_kind_methods(cls, kind)
+        if self._stand_in is not None and self._deploy is None and kind != "inert":
+            raise GraphError(
+                f"{cls.__name__} constructed directly inside a stand-in scope: the scope's "
+                f"nodes are made with NodeCfg.make(), which training registers unconstructed"
+            )
         name = self._unique_name(cls.__name__)
         self._names.add(name)
         state = _NodeState(
@@ -247,19 +355,124 @@ class Graph:
         self._names.add(name)
         state.name = name
 
-    def _add_refresh_edge(self, node: _NodeBase, ref: TensorRef) -> None:
+    def _add_refresh_edge(self, node: _NodeBase, ref: TensorRef, cls: type | None = None) -> None:
+        """``cls``: the real class of a stand-in's training shell, whose kind is checked."""
         state = self._by_node[node]
-        if state.kind != "idempotent" or not state.has_refresh:
+        kind = state.kind if cls is None else cls._dx_kind
+        has_refresh = (
+            state.has_refresh if cls is None else getattr(cls, "refresh", None) is not None
+        )
+        if kind != "idempotent" or not has_refresh:
             raise GraphError(
                 f"refresh_on= is only for an IdempotentStatefulNode that "
-                f"defines refresh(); {state.name} is {state.kind}"
-                + ("" if state.kind != "idempotent" else " without refresh()")
+                f"defines refresh(); {state.name} is {kind}"
+                + ("" if kind != "idempotent" else " without refresh()")
             )
         if not isinstance(ref, TensorRef):
             raise GraphError(
                 f"refresh_on= expects a node output reference, got {type(ref).__name__}"
             )
         state.refresh_sources.append(ref)
+
+    def _served_for(self, state: _NodeState, attr: str) -> TensorRef | None:
+        """The served output that ``state.attr`` is in training, when it is a substitute."""
+        substitutes = state.substitutes
+        if self._deploy is None and substitutes is not None and attr == substitutes[1]:
+            return substitutes[0]._served
+        return None
+
+    def _executes(self, state: _NodeState, attr: str) -> _NodeState:
+        """The node whose readers depend on ``state.attr`` at run time: a substitute's readers
+        in training are its served node's, so its pins and touches invalidate from there."""
+        served = self._served_for(state, attr)
+        return state if served is None else self._by_node[served.node]
+
+    def _open_stand_in(
+        self, served: TensorRef, shape: Sequence[int], dtype: torch.dtype
+    ) -> StandIn:
+        if self._phase != "capture":
+            raise GraphError("stand_in() opens inside the build() block")
+        if self._stand_in is not None:
+            raise GraphError(
+                f"stand_in() inside the stand-in scope for {self._stand_in.served}: scopes "
+                f"do not nest"
+            )
+        if not isinstance(served, TensorRef) or served.node not in self._by_node:
+            raise GraphError(
+                f"stand_in(serves=...) expects an output of a node of this graph, got "
+                f"{type(served).__name__}"
+            )
+        state = self._by_node[served.node]
+        if served.attr not in state.slots:
+            raise GraphError(f"stand_in(serves=...): {state.name} has no output {served.attr!r}")
+        if any(state.name in scope.members for scope in self._stand_ins):
+            raise GraphError(
+                f"stand_in(serves={state.name}.{served.attr}): {state.name} belongs to an "
+                "earlier stand-in scope; the served producer must be outside every scope"
+            )
+        if self._deploy is not None and state.kind != "inert":
+            raise GraphError(
+                f"stand_in(serves={state.name}.{served.attr}): {state.name} is a member of "
+                f"deploy build {self._deploy.process!r}; a served node runs only in training"
+            )
+        if not all(isinstance(n, int) and not isinstance(n, bool) for n in shape):
+            raise GraphError(f"stand_in(shape=...) expects ints, got {tuple(shape)!r}")
+        if not isinstance(dtype, torch.dtype):
+            raise GraphError(f"stand_in(dtype=...) expects a torch.dtype, got {dtype!r}")
+        scope = StandIn(self, served, tuple(shape), dtype)
+        self._stand_in = scope
+        self._stand_ins.append(scope)
+        return scope
+
+    def _close_stand_in(self, scope: StandIn) -> None:
+        self._stand_in = None
+        if scope._substitute is None:
+            raise GraphError(
+                f"stand-in scope for {scope.served} closed without substitute(): name the "
+                f"output {scope.served} stands in for"
+            )
+
+    def _add_stand_in_member(self, scope: StandIn, node: _NodeBase, cls: type) -> None:
+        """Record a node made in the open scope; its kind is the real class's."""
+        state = self._by_node[node]
+        state.stand_in_kind = cls._dx_kind
+        scope._members.append(state)
+
+    def _wire_shell(
+        self,
+        node: _NodeBase,
+        cls: type,
+        env: Any,
+        wiring: dict[str, Any],
+        refresh_on: TensorRef | None,
+    ) -> None:
+        """Keep a training shell's wiring as written: the deployment view reads it. A plain
+        (non-wiring) argument has no edge and is dropped with the class it was for. The
+        class's kind contract and its constructor's arguments are checked as its
+        construction would, which only a deploy build performs."""
+        kind = cls._dx_kind
+        if kind is None:
+            raise GraphError(f"{cls.__name__} does not declare a node kind")
+        self._check_kind_methods(cls, kind)
+        scope = self._stand_in
+        assert scope is not None  # make() wires a shell only inside an open scope
+        leading = (None,) if env is None else (None, env)  # the cfg, and env when given
+        try:
+            inspect.signature(cls).bind(*leading, **wiring)
+        except TypeError as error:
+            raise GraphError(
+                f"{cls.__name__} in the stand-in scope for {scope.served}: its constructor "
+                f"refuses this wiring ({error})"
+            ) from None
+        for attr, value in wiring.items():
+            if is_binding(value):
+                self._declare_input(node, attr, value)
+        if refresh_on is not None:
+            self._add_refresh_edge(node, refresh_on, cls)
+
+    def stand_ins(self) -> list[StandIn]:
+        """The stand-in scopes of this build, in build order."""
+        return list(self._stand_ins)
 
     def _add_external(
         self, name: str, shape: Sequence[int] | None = None, dtype: torch.dtype | None = None
@@ -277,11 +490,6 @@ class Graph:
     def finalize(self) -> None:
         if self._phase != "capture":
             raise GraphError("finalize() already ran")
-
-        def producer_key(ref: TensorRef | ExternalInput) -> _NodeState | ExternalInput:
-            if isinstance(ref, ExternalInput):
-                return ref
-            return self._by_node[ref.node]
 
         def each_ref(binding: _Binding) -> Iterator[TensorRef | ExternalInput]:
             items = binding if isinstance(binding, (list, tuple)) else [binding]
@@ -310,13 +518,23 @@ class Graph:
 
         consumed_key = self.ref_key
 
+        def execution_key(ref: TensorRef | ExternalInput) -> _NodeState | ExternalInput:
+            if isinstance(ref, ExternalInput):
+                return ref
+            return self._executes(self._by_node[ref.node], ref.attr)
+
         for state in self._nodes:
+            # A shell (only training builds give an inert node wiring) never runs: its
+            # wiring is the deployment view alone, with no execution edge.
+            shell = state.kind == "inert"
             for binding in state.inputs.values():
                 for ref in each_ref(binding):
-                    self._readers.setdefault(producer_key(ref), set()).add(state)
+                    if not shell:
+                        self._readers.setdefault(execution_key(ref), set()).add(state)
                     self._consumed.add(consumed_key(ref))
             for ref in state.refresh_sources:
-                self._readers.setdefault(producer_key(ref), set()).add(state)
+                if not shell:
+                    self._readers.setdefault(execution_key(ref), set()).add(state)
                 self._consumed.add(consumed_key(ref))
             if state.kind == "idempotent" and state.has_refresh and not state.refresh_sources:
                 incoming = any(state in readers for readers in self._readers.values())
@@ -396,12 +614,25 @@ class Graph:
                 self._record(None, f"{state.name}.{attr}", "entry")
             return pin
         if state.kind == "inert":
-            process = self._deploy.process if self._deploy else "?"
-            msg = (
-                f"{state.name}.{attr} is inert (non-member of deploy build "
-                f"{process!r}) and not pinned — every cross-boundary read "
-                f"must be a declared cut, supplied with pin() before running"
-            )
+            if self._deploy is None:
+                # a stand-in's training shell: only its substitute output resolves, as the
+                # output it stands in for
+                substitutes = state.substitutes
+                if substitutes is not None and attr == substitutes[1]:
+                    scope = substitutes[0]
+                    served = scope._served
+                    value = self._resolve(self._by_node[served.node], served.attr)
+                    return scope._check(value, scope.served)
+                msg = (
+                    f"{state.name}.{attr} belongs to a stand-in scope, which training "
+                    f"registers unconstructed; only its substitute output resolves there"
+                )
+            else:
+                msg = (
+                    f"{state.name}.{attr} is inert (non-member of deploy build "
+                    f"{self._deploy.process!r}) and not pinned — every cross-boundary read "
+                    f"must be a declared cut, supplied with pin() before running"
+                )
             if self._current_state() is None:
                 # entry-level read: dead by construction when it only flows
                 # into inert calls; the sentinel raises on any real use
@@ -415,6 +646,9 @@ class Graph:
                 state.node.compute()
         if self._entry is not None and self._current_state() is None:
             self._record(None, f"{state.name}.{attr}", "entry")
+        substitutes = state.substitutes
+        if substitutes is not None and attr == substitutes[1]:
+            return substitutes[0]._check(self._buffer_of(state, attr), f"{state.name}.{attr}")
         return self._buffer_of(state, attr)
 
     def _buffer_of(self, state: _NodeState, attr: str) -> torch.Tensor:
@@ -847,14 +1081,21 @@ class Graph:
         if ref.attr not in state.slots:
             raise GraphError(f"{state.name} has no output {ref.attr!r}")
         base = state.slots[ref.attr].buffer
+        served = self._served_for(state, ref.attr)
+        if served is not None:
+            # a training shell holds no buffer: its substitute is the served output
+            base = self._by_node[served.node].slots[served.attr].buffer
         if base is not None and (base.shape != tensor.shape or base.dtype != tensor.dtype):
             raise GraphError(
                 f"pin: {state.name}.{ref.attr} is "
                 f"{tuple(base.shape)}/{base.dtype}, got "
                 f"{tuple(tensor.shape)}/{tensor.dtype}"
             )
+        substitutes = state.substitutes
+        if substitutes is not None and ref.attr == substitutes[1]:
+            substitutes[0]._require(tensor, f"the pin of {state.name}.{ref.attr}")
         state.pins[ref.attr] = tensor
-        self._propagate(state)
+        self._propagate(self._executes(state, ref.attr))
 
     def touch(self, ref: TensorRef | ExternalInput) -> None:
         """Propagate invalidation for an in-place update.
@@ -875,7 +1116,7 @@ class Graph:
             raise GraphError(
                 f"touch() expects a TensorRef or an ExternalInput, got {type(ref).__name__}"
             )
-        self._propagate(self._by_node[ref.node])
+        self._propagate(self._executes(self._by_node[ref.node], ref.attr))
 
     def unpin(self, ref: TensorRef | ExternalInput) -> None:
         """Remove a ``pin()`` override; readers are invalidated again and
@@ -894,7 +1135,7 @@ class Graph:
         if ref.attr not in state.pins:
             raise GraphError(f"{state.name}.{ref.attr} is not pinned")
         del state.pins[ref.attr]
-        self._propagate(state)
+        self._propagate(self._executes(state, ref.attr))
 
     # ── introspection ────────────────────────────────────────────────────
 
@@ -998,6 +1239,9 @@ class Graph:
             return pinned
         if attr not in state.slots:
             raise GraphError(f"{node_name} has no output {attr!r}")
+        served = self._served_for(state, attr)
+        if served is not None:
+            return self.buffer(self.ref_key(served))
         return self._buffer_of(state, attr)
 
     def entry_reads(self) -> dict[str, set[str]]:
@@ -1118,6 +1362,29 @@ def build(
     else:
         _context.pop()
         graph.finalize()
+
+
+@contextlib.contextmanager
+def stand_in(serves: TensorRef, *, shape: Sequence[int], dtype: torch.dtype) -> Iterator[StandIn]:
+    """Open a stand-in scope on the ambient graph (see ``StandIn``)::
+
+        with engine.stand_in(serves=served.value, shape=(size,), dtype=torch.float32) as scope:
+            source = SourceNodeCfg(...).make(env)
+            substitute = SubstituteNodeCfg(...).make(value=source.value)
+            scope.substitute(substitute.value)
+
+    ``shape`` is the per-env shape, the env batch dimension left out. Nodes made inside
+    are the scope's; the scope must name its ``substitute()`` before it closes.
+    """
+    graph = _context.current_graph()
+    assert graph is not None  # current_graph() raises without a build context
+    scope = graph._open_stand_in(serves, shape, dtype)
+    try:
+        yield scope
+    except BaseException:
+        graph._stand_in = None
+        raise
+    graph._close_stand_in(scope)
 
 
 def external(

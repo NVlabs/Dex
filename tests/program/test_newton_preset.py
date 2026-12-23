@@ -24,12 +24,13 @@ from dextrah.robots.base import create_action_layout
 from tests.program.conftest import TaskCase, fake_env_for
 from tests.program.newton_capacity import resolve_stated
 
-# TacMap tactile tasks: their sensor is PhysX's ray caster, refused at build on Newton.
-NEWTON_TACTILE_REFUSED = frozenset(
-    {
-        "Dextrah-RizonSharpa-Cspace-FMB-Distill-Visuotactile-Program",
-    }
-)
+# TacMap tactile tasks: their sensor is PhysX's ray caster, refused at build on Newton by the
+# source node each names.
+NEWTON_TACTILE_REFUSED = {
+    "Dextrah-RizonSharpa-Cspace-FMB-Distill-Visuotactile-Program": "SharpaTactileSourceNode",
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program": "ClutterTactileSourceNode",
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program": "ClutterTactileSourceNode",
+}
 
 
 def _observation_sources(program: Program) -> dict[str, str | tuple[tuple[str, str], ...]]:
@@ -56,9 +57,8 @@ def test_newton_preset_preserves_each_task_graph_and_io(task_case: TaskCase) -> 
     assert newton_env.physics_backend is PhysicsBackend.NEWTON
     validate_program_cfg(newton_cfg)
     if task_case.id in NEWTON_TACTILE_REFUSED:
-        with pytest.raises(
-            ValueError, match="SharpaTactileSourceNode: no TactileSim for physics=newton"
-        ):
+        source = NEWTON_TACTILE_REFUSED[task_case.id]
+        with pytest.raises(ValueError, match=f"{source}: no TactileSim for physics=newton"):
             newton_cfg.build_program(newton_env)
         return
 

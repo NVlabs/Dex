@@ -83,7 +83,11 @@ def _load_plan_scene(
     from dextrah.deployment.program.launch import check_cameras, check_cell
     from dextrah.deployment.program.ports import input_specs
     from dextrah.deployment.program.scaffold import check_plan_nominals, program_scaffold
-    from dextrah.deployment.program.schema import load_plan, verify_plan_digest
+    from dextrah.deployment.program.schema import (
+        load_plan,
+        verify_commanded_inputs,
+        verify_plan_digest,
+    )
     from dextrah.deployment.program.sim_worker import read_tokens
     from dextrah.program.contract import PORT, PROCESS, FabricHandle, ImageStreamHandle
     from dextrah.robots.cell import active_hand
@@ -100,6 +104,7 @@ def _load_plan_scene(
     for name, proc in procs.items():
         check_plan_nominals(program.deployment_plan, proc["frozen_nominals"], name)
     verify_plan_digest(plan, plan_declaration_digest(program.graph, program.deployment_plan))
+    verify_commanded_inputs(plan, program.deployment_plan)
     fabric_cfg = FabricHandle.resolve(program).node.cfg
     nominals = plan["processes"][PROCESS.FABRIC]["frozen_nominals"]
     table_transforms = torch.tensor(nominals[PORT.TABLE_TRANSFORMS], dtype=torch.float32)

@@ -1070,10 +1070,9 @@ RECORDED_HOST_BY_NATURE = frozenset(
     {
         GATE,
         f"{SCENE}/camera.py:CameraSourceNode._ensure_setup",
-        f"{SCENE}/camera.py:CameraSourceNode.reset",
+        f"{SCENE}/camera.py:CameraSourceNode._jitter_in_parent_frame",
         f"{SCENE}/visual_randomization.py:VisualRandomizationNode.reset",
         f"{SCENE}/visual_randomization.py:VisualRandomizationNode._newton_visible_shapes_by_env",
-        f"{SCENE}/visual_randomization.py:VisualRandomizationNode._ensure_newton_adr_initialized",
     }
 )
 

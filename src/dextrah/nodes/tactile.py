@@ -76,7 +76,12 @@ from dextrah.program.bases import ComputeNode, IdempotentPrivilegedNode
 from dextrah.tacmap_sensor.torch_jit_utils import tacmap_blur, tacmap_blur_kernel
 
 if TYPE_CHECKING:
+    from typing import Self  # Python 3.11's; the robot path also runs on 3.10
+
     from dextrah.envs.dex_program_env import DexProgramEnv
+    from dextrah.robots.cell import TactileRigCfg
+    from dextrah.tacmap_sensor.sharpa_tacmap import SharpaTacmap
+    from dextrah.tacmap_sensor.sharpa_tacmap_cfg import SharpaTacmapCfg
 
 _ENV_PREFIX = "/World/envs/env_.*/"
 
@@ -156,7 +161,7 @@ class IsaacTacmapSensor:
 
 
 # PhysX only (resolve_sim_io refuses Newton at build, naming the node): the TacMap
-# sensor is isaaclab_physx's RayCaster.
+# sensor is isaaclab_isaacsim's RayCaster.
 TACTILE_SIMS = {PhysicsBackend.PHYSX: IsaacTacmapSensor}
 
 
@@ -243,39 +248,49 @@ class SharpaTactileSourceNode(IdempotentPrivilegedNode):
         """Create one TacMap sensor per finger (pre-clone; Isaac Lab expands the env regex)."""
         from isaaclab.sensors.ray_caster import patterns
 
-        from dextrah.tacmap_sensor.sharpa_tacmap import SharpaTacmap
-        from dextrah.tacmap_sensor.sharpa_tacmap_cfg import SharpaTacmapCfg
-
         cfg = self.cfg
+        sensor_cfg_type = self._sensor_cfg_type()
         self._sensors = []
         for finger in cfg.finger_order:
             points, normals = (
                 str(tree_file(RIZON_SHARPA_TACTILE_TREE, f"{_MAP_DIR}/{f}"))
                 for f in _MAP_FILES[finger]
             )
-            sensor = SharpaTacmap(
-                SharpaTacmapCfg(
-                    prim_path=_body_path(cfg, finger),
-                    mesh_prim_paths=[cfg.target_mesh_prim_expr],
-                    update_period=0.0,
-                    pattern_cfg=patterns.GridPatternCfg(
-                        resolution=cfg.pattern_resolution, size=cfg.pattern_size
-                    ),
-                    offset=SharpaTacmapCfg.OffsetCfg(pos=cfg.offset_pos, rot=cfg.offset_rot_xyzw),
-                    data_types=["distance_along_normal"],
-                    points_npy=points,
-                    normals_npy=normals,
-                    resolution_step=cfg.resolution_step,
-                    max_distance=cfg.max_distance,
-                    cpd_max_dist=cfg.cpd_max_dist,
-                    correction_scale=cfg.correction_scale,
-                    pts_offsets=cfg.pts_offsets,
-                    blur=False,
-                    debug_vis=False,
-                )
+            sensor_cfg = sensor_cfg_type(
+                prim_path=_body_path(cfg, finger),
+                mesh_prim_paths=[cfg.target_mesh_prim_expr],
+                update_period=0.0,
+                pattern_cfg=patterns.GridPatternCfg(
+                    resolution=cfg.pattern_resolution, size=cfg.pattern_size
+                ),
+                offset=sensor_cfg_type.OffsetCfg(pos=cfg.offset_pos, rot=cfg.offset_rot_xyzw),
+                data_types=["distance_along_normal"],
+                points_npy=points,
+                normals_npy=normals,
+                resolution_step=cfg.resolution_step,
+                max_distance=cfg.max_distance,
+                cpd_max_dist=cfg.cpd_max_dist,
+                correction_scale=cfg.correction_scale,
+                pts_offsets=cfg.pts_offsets,
+                blur=False,
+                debug_vis=False,
             )
+            sensor = sensor_cfg.class_type(sensor_cfg)
             self._sensors.append(sensor)
             self.env.scene.sensors[f"sharpa_tactile_{finger}"] = sensor
+
+    def _sensor_cfg_type(self) -> type[SharpaTacmapCfg]:
+        """The cfg of each finger's sensor, whose ``class_type`` is the sensor. A subclass
+        whose target is not one object's mesh names its own here and binds it in
+        ``_bind_target``."""
+        from dextrah.tacmap_sensor.sharpa_tacmap_cfg import SharpaTacmapCfg
+
+        return SharpaTacmapCfg
+
+    def _bind_target(self, sensor: SharpaTacmap) -> None:
+        """Give a sensor the poses of what its rays are cast against: the wired object root
+        pose."""
+        sensor.bind_target_object(_WiredRootPose(self))
 
     # ── buffers ────────────────────────────────────────────────────────────
 
@@ -285,7 +300,7 @@ class SharpaTactileSourceNode(IdempotentPrivilegedNode):
         if self._setup_done:
             return
         for sensor in self._sensors:
-            sensor.bind_target_object(_WiredRootPose(self))
+            self._bind_target(sensor)
         shapes = [
             (finger, sensor.map_height, sensor.map_width)
             for finger, sensor in zip(self.cfg.finger_order, self._sensors, strict=True)
@@ -362,6 +377,36 @@ class SharpaTactileSourceNodeCfg(NodeCfg):
     resolution_step: int  # map stride
     target_mesh_prim_expr: str  # the object's mesh prim regex
     contact_threshold_uint8: float  # byte max that counts as contact
+
+    @classmethod
+    def for_rig(
+        cls,
+        rig: TactileRigCfg,
+        *,
+        robot_prim_name: str,
+        resolution_step: int,
+        target_mesh_prim_expr: str,
+        contact_threshold_uint8: float,
+    ) -> Self:
+        """The source of a cell's tactile rig: the rig's bodies, finger order and sensor
+        model, with what the task states."""
+        return cls(
+            finger_bodies=dict(rig.finger_bodies),
+            finger_order=tuple(rig.finger_order),
+            blur=rig.blur,
+            max_distance=rig.max_distance,
+            cpd_max_dist=rig.cpd_max_dist,
+            correction_scale=rig.correction_scale,
+            pts_offsets=rig.pts_offsets,
+            offset_pos=rig.offset_pos,
+            offset_rot_xyzw=rig.offset_rot_xyzw,
+            pattern_resolution=rig.pattern_resolution,
+            pattern_size=rig.pattern_size,
+            robot_prim_name=robot_prim_name,
+            resolution_step=resolution_step,
+            target_mesh_prim_expr=target_mesh_prim_expr,
+            contact_threshold_uint8=contact_threshold_uint8,
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()

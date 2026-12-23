@@ -21,10 +21,13 @@ uses the engine's public introspection surface (``ref_key``/``reads``/
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
-from dex_tensors.engine import DeployBuild, ExternalInput, Ref
+from dex_tensors.engine import DeployBuild, ExternalInput, InertNode, Ref
 
 from dextrah.sensors.camera import CameraRecord
 from dextrah.sensors.tactile import TactileRecord
@@ -33,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from typing import Any
 
-    import torch
     from dex_tensors.engine import Graph, Program
 
 
@@ -175,6 +177,51 @@ class Frozen:
         self.training_range = training_range
 
 
+class CommandedRecord(TypedDict):
+    choices: list[str]
+    digest: int
+    stated_as: str
+
+
+def choices_digest(choices: Sequence[str]) -> int:
+    """Identify an ordered set of choices in a signed int64, as dex-rl does."""
+    digest = hashlib.sha256(json.dumps(tuple(choices)).encode()).digest()
+    return int.from_bytes(digest[:8], "big") >> 1
+
+
+@dataclass(frozen=True)
+class Commanded:
+    """A scalar int64 input selected from ordered choices by the operator.
+
+    Training keeps the ordinary ``ref`` wire. Deployment records the choices
+    and their identity under the policy's environment-stated ``stated_as`` key.
+    """
+
+    ref: Ref
+    choices: Sequence[str] = field(kw_only=True)
+    stated_as: str = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.choices, str)
+            or not self.choices
+            or any(not isinstance(c, str) or not c.strip() for c in self.choices)
+            or len(set(self.choices)) != len(self.choices)
+        ):
+            raise ValueError("Commanded.choices must be distinct non-empty strings")
+        if not isinstance(self.stated_as, str) or not self.stated_as.strip():
+            raise ValueError("Commanded.stated_as must be a non-empty string")
+        object.__setattr__(self, "choices", tuple(self.choices))
+
+    def record(self) -> CommandedRecord:
+        """Return the serializable declaration carried by the plan."""
+        return {
+            "choices": list(self.choices),
+            "digest": choices_digest(self.choices),
+            "stated_as": self.stated_as,
+        }
+
+
 class Process:
     """One deployed subgraph: a name and its exact tensor interface.
 
@@ -200,7 +247,7 @@ class Process:
         self,
         name: str,
         *,
-        inputs: dict[str, Ref | Sourced | Frozen],
+        inputs: dict[str, Ref | Sourced | Frozen | Commanded],
         outputs: dict[str, Ref],
         privileged: bool = False,
         extra_members: Sequence[str] = (),
@@ -210,7 +257,7 @@ class Process:
         tactile_record: TactileRecord | None = None,
     ) -> None:
         self.name = name
-        self.inputs = dict(inputs)  # port name -> handle ref | external
+        self.inputs: dict[str, Ref | Sourced] = {}
         self.outputs = dict(outputs)  # port name -> handle ref
         self.privileged = privileged
         self.camera_records = {} if camera_records is None else dict(camera_records)
@@ -226,8 +273,9 @@ class Process:
         # plan-versioned nominal.
         self.frozen_nominals = {}  # port -> declared nominal (plain value)
         self.frozen_ranges: dict[str, tuple[float, float]] = {}
+        self.commanded: dict[str, CommandedRecord] = {}
         frozen: list[str] = []
-        for port, value in list(self.inputs.items()):
+        for port, value in inputs.items():
             if isinstance(value, Frozen):
                 self.inputs[port] = value.ref
                 frozen.append(port)
@@ -235,6 +283,11 @@ class Process:
                     self.frozen_nominals[port] = value.nominal
                 if value.training_range is not None:
                     self.frozen_ranges[port] = value.training_range
+            elif isinstance(value, Commanded):
+                self.inputs[port] = value.ref
+                self.commanded[port] = value.record()
+            else:
+                self.inputs[port] = value
         self.frozen = tuple(sorted(set(frozen)))
         unknown = set(observed) - set(self.inputs)
         if unknown:
@@ -280,9 +333,40 @@ class ComplementProcess:
         self.observed = ()
         self.frozen_nominals = {}
         self.frozen_ranges: dict[str, tuple[float, float]] = {}
+        self.commanded: dict[str, CommandedRecord] = {}
         self.camera_records: dict[str, CameraRecord] = {}
         self.camera_pairs: tuple[tuple[str, str], ...] = ()
         self.tactile_record: TactileRecord | None = None
+
+
+def _node_class(node: Any) -> type:
+    # A training build's only inert nodes are stand-in shells; a deploy build constructs the
+    # cfg's class, whose kind the plan checks.
+    return node.cfg.class_type if isinstance(node, InertNode) else type(node)
+
+
+def wired_downstream(g: Graph, roots: Iterable[str]) -> set[str]:
+    """The nodes named in ``roots`` and every node wired downstream of them (``Graph.reads``)."""
+    readers: dict[str, set[str]] = {}
+    for name in g.nodes:
+        for k in g.reads(name):
+            if "." in k:
+                readers.setdefault(k.rpartition(".")[0], set()).add(name)
+    closure: set[str] = set()
+    frontier = list(roots)
+    while frontier:
+        name = frontier.pop()
+        if name not in closure:
+            closure.add(name)
+            frontier.extend(readers.get(name, ()))
+    return closure
+
+
+def training_only(g: Graph) -> set[str]:
+    """The nodes no deployed process runs: each stand-in's served node and every node wired
+    downstream of it (``engine.stand_in``). The substitute's readers wire to the substitute,
+    so they are not among them."""
+    return wired_downstream(g, [scope.served.rpartition(".")[0] for scope in g.stand_ins()])
 
 
 def validate_deployment(
@@ -291,7 +375,8 @@ def validate_deployment(
     """Reconcile the explicit plan against the true graph. Derives each
     process's member nodes (backward closure from outputs, cut exactly at
     declared inputs), rejects underdeclaration, privileged absorption,
-    unread inputs and region overlap; returns {process name: node states}.
+    a training-only node in any process, unread inputs and region overlap;
+    returns {process name: node states}.
     """
     key = g.ref_key  # name-form: 'node.attr' for refs, bare name = external
 
@@ -301,6 +386,7 @@ def validate_deployment(
     explicit = [p for p in processes if not isinstance(p, ComplementProcess)]
 
     all_nodes = g.nodes  # {name: node}
+    training = training_only(g)
     regions, problems = {}, []
     for proc in explicit:
         cuts = {key(r) for v in proc.inputs.values() for r in _port_refs(v)}
@@ -315,7 +401,13 @@ def validate_deployment(
             if name in region:
                 continue
             region.add(name)
-            if getattr(type(all_nodes[name]), "requires_env", False) and not proc.privileged:
+            if name in training:
+                problems.append(
+                    f"[{proc.name}] closure reaches '{name}', which runs only in training "
+                    f"(a stand-in's served node or its reader) — read the stand-in's substitute"
+                )
+                continue
+            if getattr(_node_class(all_nodes[name]), "requires_env", False) and not proc.privileged:
                 problems.append(
                     f"[{proc.name}] closure absorbed privileged node '{name}' — declare an input to cut upstream of it"
                 )
@@ -350,16 +442,41 @@ def validate_deployment(
     if complements:
         comp = complements[0]
         claimed = set().union(*regions.values()) if regions else set()
-        region = set(all_nodes) - claimed
+        region = set(all_nodes) - claimed - training
         for proc in explicit:
             for port, value in proc.inputs.items():
                 for ref in _port_refs(value):
                     if isinstance(ref, ExternalInput):
                         continue  # driver port, not a sim product
-                    if g.owner_of(ref) not in claimed:
+                    owner = g.owner_of(ref)
+                    if owner in training:
+                        problems.append(
+                            f"[{proc.name}] input '{port}' reads '{key(ref)}', which runs only "
+                            f"in training — read the stand-in's substitute"
+                        )
+                    elif owner not in claimed:
                         comp.outputs.setdefault(g.ref_key(ref), ref)
             for port, ref in proc.outputs.items():
                 comp.inputs.setdefault(g.ref_key(ref), ref)
+            for port in proc.commanded:
+                (ref,) = _port_refs(proc.inputs[port])
+                # the sim produces the ref when its node is in the complement's region; an
+                # extra output is keyed by its caller's port name, so the key alone does not
+                # say the sim streams this ref
+                produced = not isinstance(ref, ExternalInput) and g.owner_of(ref) in region
+                streamed = comp.outputs.get(key(ref))
+                if not produced or streamed is None or key(streamed) != key(ref):
+                    problems.append(
+                        f"[{proc.name}] commanded port '{port}' reads '{key(ref)}', which the "
+                        f"sim does not produce — the sim plant streams a commanded port and "
+                        f"the real plant's operator takes its place"
+                    )
+        for port, ref in comp.outputs.items():
+            if not isinstance(ref, ExternalInput) and g.owner_of(ref) in training:
+                problems.append(
+                    f"[{comp.name}] output '{port}' reads '{key(ref)}', which runs only in "
+                    f"training — read the stand-in's substitute"
+                )
         # the complement's cuts by the SAME rule a deploy build of it
         # applies (cut_reads): every robot-region product its members read
         # must be a declared output of the producing process, or no stream
@@ -426,12 +543,15 @@ def export_deployment_plan(
       recorded so the runtime and bridges size and enforce the TRAINED
       contract instead of trusting CLI flags (the real-robot native-res-frames
       bug: shape-agnostic adaptive pooling ran the policy blind, no error).
+      A port produced in a stand-in scope (``engine.stand_in``) has no
+      training buffer; its contract is its camera record's ``(height,
+      width, 3)`` uint8 frame.
     - ``unbatched_ports``: the ports whose buffer is 0-d (a scalar shared by
       every env), recorded with shape ``[]`` and served as ``()``.
 
     Top level, ``plan_digest`` (``plan_declaration_digest``, the stamp each checkpoint
     sidecar carries) lets a loader refuse a plan of another declaration.
-    The digest covers port names and frozen ref keys only, not
+    The digest covers port names, frozen ref keys and commanded identities, not
     shapes or dtypes.
 
     ``camera_records`` hold the training-time calibration and ``camera_pairs``
@@ -498,6 +618,29 @@ def export_deployment_plan(
             }
         return key(value)
 
+    stand_in_members = {name for scope in g.stand_ins() for name in scope.members}
+    substitutes = {scope.substitute_key for scope in g.stand_ins()}
+    recorded = {
+        key(_port_refs(proc.inputs[port])[0]): record
+        for proc in processes
+        for port, record in proc.camera_records.items()
+    }
+
+    def port_spec(process: str, port: str, ref: str) -> _PortSpec:
+        # A stand-in member is never constructed in training, so it has no buffer: its port
+        # is a camera's frame, recorded by the camera record of the port that reads it. The
+        # substitute is the exception: its buffer in training is the served output's.
+        if ref.rpartition(".")[0] not in stand_in_members or ref in substitutes:
+            return _port_buffer_spec(g, process, port, ref)
+        if ref not in recorded:
+            raise RuntimeError(
+                f"port {port!r} (ref {ref!r}) of process {process!r} is a stand-in "
+                f"member's output, which training never computes; declare its camera "
+                f"record on the process that reads it"
+            )
+        record = recorded[ref]
+        return _PortSpec([record["height"], record["width"], 3], "torch.uint8", True)
+
     entry_steps = g.entry_steps()
     if not entry_steps:
         raise RuntimeError(
@@ -527,8 +670,8 @@ def export_deployment_plan(
         members = sorted(regions[proc.name])
         member_set = set(members)
         entries = [e for e in program.entry_names if entry_steps.get(e, set()) & member_set]
-        inputs = {p: _port_buffer(g, proc.name, p, key(r)) for p, r in proc.inputs.items()}
-        outputs = {p: _port_buffer(g, proc.name, p, key(r)) for p, r in proc.outputs.items()}
+        inputs = {p: port_spec(proc.name, p, key(_port_refs(r)[0])) for p, r in proc.inputs.items()}
+        outputs = {p: port_spec(proc.name, p, key(r)) for p, r in proc.outputs.items()}
         plan["processes"][proc.name] = {
             "members": members,
             "inputs": {p: port(r) for p, r in proc.inputs.items()},
@@ -537,14 +680,16 @@ def export_deployment_plan(
             "frozen": sorted(proc.frozen),
             "frozen_nominals": dict(proc.frozen_nominals),
             "privileged": proc.privileged,
-            "input_shapes": {p: list(b.shape[1:]) for p, b in inputs.items()},
-            "input_dtypes": {p: str(b.dtype) for p, b in inputs.items()},
-            "output_shapes": {p: list(b.shape[1:]) for p, b in outputs.items()},
-            "output_dtypes": {p: str(b.dtype) for p, b in outputs.items()},
+            "input_shapes": {p: spec.shape for p, spec in inputs.items()},
+            "input_dtypes": {p: spec.dtype for p, spec in inputs.items()},
+            "output_shapes": {p: spec.shape for p, spec in outputs.items()},
+            "output_dtypes": {p: spec.dtype for p, spec in outputs.items()},
             "unbatched_ports": sorted(
-                p for p, b in (*inputs.items(), *outputs.items()) if b.dim() == 0
+                p for p, spec in (*inputs.items(), *outputs.items()) if not spec.batched
             ),
         }
+        if proc.commanded:
+            plan["processes"][proc.name]["commanded"] = proc.commanded
         if proc.frozen_ranges:
             plan["processes"][proc.name]["frozen_ranges"] = {
                 port: list(bounds) for port, bounds in proc.frozen_ranges.items()
@@ -555,11 +700,20 @@ def export_deployment_plan(
     return validate_plan(plan, source=f"export of {g.name}")
 
 
-def _port_buffer(g: Graph, process: str, port: str, ref: str) -> torch.Tensor:
+class _PortSpec(NamedTuple):
+    """A plan port's recorded contract: per-env shape, dtype as ``torch.dtype`` prints it,
+    and whether it is batched (a 0-d buffer is a scalar shared by every env)."""
+
+    shape: list[int]
+    dtype: str
+    batched: bool
+
+
+def _port_buffer_spec(g: Graph, process: str, port: str, ref: str) -> _PortSpec:
     """The training buffer behind a plan port: its shape and dtype are the
     port's recorded contract, so an unreadable one fails the export."""
     try:
-        return g.buffer(ref)
+        buffer = g.buffer(ref)
     except Exception as e:
         raise RuntimeError(
             f"port {port!r} (ref {ref!r}) of process {process!r} has no "
@@ -567,6 +721,7 @@ def _port_buffer(g: Graph, process: str, port: str, ref: str) -> torch.Tensor:
             f"records every port's shape and dtype; declare its producer's "
             f"OutTensor shape and dtype"
         ) from e
+    return _PortSpec(list(buffer.shape[1:]), str(buffer.dtype), buffer.dim() != 0)
 
 
 def cut_reads(g: Graph, members: Iterable[str]) -> set[str]:

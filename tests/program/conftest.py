@@ -9,7 +9,8 @@ any other number of cases, two modules declaring one id, a registered program ta
 module, or a module for an id the registry does not hold, is an error, never a skip.
 ``fake_env_for`` is the Kit-free env every case builds on. Insertion specs carry
 portable asset-tree references. A mesh source's USD bounds are a fixed stand-in
-(``mesh_usd_bounds``).
+(``mesh_usd_bounds``), and so is a foveated encoder's checkpoint
+(``foveated_encoder_checkpoint``); a build outside a test takes both with ``cpu_stand_ins``.
 """
 
 from __future__ import annotations
@@ -24,10 +25,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
+from torch import nn
 
 from dextrah.compat.isaaclab_cfg import resolve_presets
 from dextrah.envs import list_tasks
 from dextrah.envs.program_env_cfg import program_physics_backend
+from dextrah.nodes import frozen_vision_encoder
 from dextrah.nodes.scene import mesh_object
 from dextrah.program.obs_layout import RoleObs
 from dextrah.robots.base import RobotProfile
@@ -41,6 +44,9 @@ CASES_DIR = Path(__file__).with_name("cases")
 CASES_PACKAGE = "tests.program.cases"
 # A CPU mesh library's USD bounds (the `mesh_usd_bounds` stand-in), metres.
 MESH_USD_HALF_EXTENTS = (0.03, 0.03, 0.03)
+# The token width of a CPU foveated encoder (the `foveated_encoder_checkpoint` stand-in): the
+# registered foveated task's checkpoint's.
+VISION_TOKEN_WIDTH = 384
 
 
 @dataclass(frozen=True)
@@ -141,8 +147,15 @@ def module_case(request: pytest.FixtureRequest) -> Iterator[tuple[TaskCase, pyte
     stand-ins every test gets, and the patch's seams are undone when the case ends. A test that
     pins, drives or mutates a program builds its own from ``task_case``."""
     with pytest.MonkeyPatch.context() as patch:
-        _mesh_usd_bounds(patch)
+        cpu_stand_ins(patch)
         yield request.param, patch
+
+
+def cpu_stand_ins(patch: pytest.MonkeyPatch) -> None:
+    """The CPU stand-ins every test gets, for a build outside a test: a module's fixture runs
+    before the tests' own exist."""
+    _mesh_usd_bounds(patch)
+    _foveated_encoder_checkpoint(patch)
 
 
 @pytest.fixture(autouse=True)
@@ -156,3 +169,68 @@ def mesh_usd_bounds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
 
 def _mesh_usd_bounds(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(mesh_object, "_usd_half_extents_m", lambda path: MESH_USD_HALF_EXTENTS)
+
+
+class _PatchMeanEncoder(nn.Module):
+    """Each patch's mean in every token channel, in place of a foveated DINOv3."""
+
+    def __init__(self, patch_size: int) -> None:
+        super().__init__()
+        self.config = SimpleNamespace(hidden_size=VISION_TOKEN_WIDTH)
+        self.pool = nn.AvgPool2d(patch_size)
+
+    def forward(self, pixels: torch.Tensor) -> torch.Tensor:
+        """Pixels (N, 3, H, W) to tokens (N, H * W / patch_size^2, VISION_TOKEN_WIDTH)."""
+        patch_means = self.pool(pixels).mean(dim=1).flatten(1)
+        return patch_means[..., None].repeat(1, 1, VISION_TOKEN_WIDTH)
+
+
+class _PatchMeanImageModel(nn.Module):
+    """``_PatchMeanEncoder``'s tokens as a ``transformers`` DINOv3 gives its own: after a
+    class token and register tokens, under ``last_hidden_state``."""
+
+    # The colour statistics the stand-in checkpoint states for its images.
+    IMAGE_MEAN = (0.5, 0.5, 0.5)
+    IMAGE_STD = (0.25, 0.25, 0.25)
+    REGISTER_TOKENS = 4
+
+    def __init__(self, patch_size: int) -> None:
+        super().__init__()
+        self.config = SimpleNamespace(
+            hidden_size=VISION_TOKEN_WIDTH, num_register_tokens=self.REGISTER_TOKENS
+        )
+        self.patches = _PatchMeanEncoder(patch_size)
+
+    def forward(self, pixel_values: torch.Tensor) -> SimpleNamespace:
+        tokens = self.patches(pixel_values)
+        # Ones, so a node that kept a leading token would not return the patches' means.
+        prefix = torch.ones(len(tokens), 1 + self.REGISTER_TOKENS, VISION_TOKEN_WIDTH)
+        return SimpleNamespace(last_hidden_state=torch.cat([prefix.to(tokens), tokens], dim=1))
+
+
+@pytest.fixture(autouse=True)
+def foveated_encoder_checkpoint(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CPU test downloads no checkpoint: the frozen encoder a camera task builds is
+    ``_PatchMeanEncoder`` or ``_PatchMeanImageModel``, which have the checkpoints' token
+    shapes; a ``gpu`` test loads the checkpoint."""
+    if request.node.get_closest_marker("gpu") is None:
+        _foveated_encoder_checkpoint(monkeypatch)
+
+
+def _foveated_encoder_checkpoint(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(
+        frozen_vision_encoder,
+        "load_foveated_dinov3",
+        lambda weights, sensor, patch_size: _PatchMeanEncoder(patch_size),
+    )
+    patch.setattr(
+        frozen_vision_encoder,
+        "load_image_dinov3",
+        lambda weights, patch_size: (
+            _PatchMeanImageModel(patch_size),
+            _PatchMeanImageModel.IMAGE_MEAN,
+            _PatchMeanImageModel.IMAGE_STD,
+        ),
+    )

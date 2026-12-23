@@ -82,7 +82,9 @@ stages:
   the bundle's root; the bundle is never a pin of the run.
 
 Upload with `hf upload` or `huggingface_hub.upload_folder`, then pin the returned full commit
-and folder. Never rewrite dataset history. Old HF checkpoint entries `{root, manifest_sha256}`
+and folder. Never rewrite either dataset's history: old checkpoints continue to read their
+recorded commits. Version folders and a separate asset publisher are unnecessary; Hugging
+Face stores the history. Old HF checkpoint entries `{root, manifest_sha256}`
 are read by their immutable root, including historical version folders. Old Swift/S3 roots
 are refused with recovery guidance. A checkpoint's fabrics-sim trees must match the installed
 robot table; otherwise resume on a checkout of its training commit. Recipe trees retain the

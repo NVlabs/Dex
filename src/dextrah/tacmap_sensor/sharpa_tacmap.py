@@ -22,7 +22,7 @@ import trimesh
 import warp as wp
 from isaaclab.sensors.ray_caster.ray_caster_data import RayCasterData
 from isaaclab.utils.warp import ProxyArray, convert_to_warp_mesh, raycast_dynamic_meshes
-from isaaclab_physx.sensors.ray_caster.ray_caster import RayCaster
+from isaaclab_isaacsim.sensors.ray_caster.ray_caster import RayCaster
 from pxr import Usd, UsdGeom
 
 from dextrah.physics.reads import isaaclab_array_to_torch

@@ -14,7 +14,7 @@ import torch
 import yaml
 from dex_tensors.engine import build
 from isaaclab.sim.spawners.from_files import MjcfFileCfg, UrdfFileCfg
-from isaaclab_physx.sim.schemas import PhysxArticulationCfg
+from isaaclab_isaacsim.sim.schemas import PhysxArticulationCfg
 from pxr import Usd
 from scipy.spatial.transform import Rotation
 

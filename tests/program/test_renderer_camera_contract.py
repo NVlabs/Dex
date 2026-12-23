@@ -1,7 +1,8 @@
 """Camera projection and robot texture behavior across supported renderers.
 
 Fixed cameras use measured intrinsics on Isaac RTX and a centered projection on
-OVRTX/Newton Warp. Wrist intrinsics require Isaac RTX. Newton Warp renders
+OVRTX/Newton Warp; a fisheye keeps its measured intrinsics on all three. Wrist
+intrinsics require Isaac RTX. Newton Warp renders
 UDIM-textured robot meshes through a baked atlas on a copy of the robot cfg.
 """
 
@@ -18,6 +19,7 @@ from dextrah.assets import newton_visuals
 from dextrah.assets.newton_visuals import binds_udim_albedo
 from dextrah.assets.tree_paths import local_path
 from dextrah.envs.renderer_cfg import DextrahRendererCfg
+from dextrah.nodes.scene.world import GroundPlaneNode
 from dextrah.program.bases import Info
 from dextrah.robots import robot_cell
 from dextrah.sensors.camera import (
@@ -32,7 +34,7 @@ from tests.program.test_scene_nodes_reset import install_recorder
 RENDERERS = {
     "isaac_rtx": DextrahRendererCfg().default,
     "ovrtx": DextrahRendererCfg().ovrtx,
-    "newton_warp": DextrahRendererCfg().newton_renderer,
+    "newton_warp": DextrahRendererCfg().newton_warp,
 }
 VISION_CASES = [case for case in CASES if case.cfg_factory().cameras]
 WRIST_CASES = [case for case in VISION_CASES if "wrist" in case.cfg_factory().cameras]
@@ -58,11 +60,6 @@ def _spawns_per_env(case) -> bool:
     return cfg.spawns_objects_per_env()
 
 
-def _has_fisheye(case: TaskCase) -> bool:
-    cfg = case.cfg_factory()
-    return any(isinstance(_camera(cfg, name).lens, OpenCvFisheyeLens) for name in cfg.cameras)
-
-
 def test_drift_renderer_presets_are_the_three_renderers() -> None:
     assert {name: cfg.renderer_type for name, cfg in RENDERERS.items()} == {
         name: name for name in RENDERERS
@@ -82,17 +79,8 @@ def test_drift_renderer_presets_are_the_three_renderers() -> None:
 @pytest.mark.parametrize("case", VISION_CASES, ids=[case.id for case in VISION_CASES])
 def test_drift_fixed_camera_projection_follows_the_renderer(case, renderer: str) -> None:
     """isaac_rtx renders the calibration's measured K; ovrtx and newton_warp render the centred
-    projection (no K reaches the camera node); a pinhole calibration (KA) is the same on all.
-    A task spawning objects per env (RS reposing, pinned by its spec) does not build on
-    newton_warp (test_drift_per_env_object_spawning_is_refused_on_newton_warp)."""
-    if renderer == "newton_warp" and _spawns_per_env(case):
-        with pytest.raises(ValueError, match="spawn_objects_per_env=True.*newton_warp"):
-            _build(case, renderer)
-        return
-    if renderer == "ovrtx" and _has_fisheye(case):
-        with pytest.raises(ValueError, match="fisheye camera renders on isaac_rtx or newton_warp"):
-            _build(case, renderer)
-        return
+    projection (no K reaches the camera node), but a fisheye's measured K; a pinhole
+    calibration (KA) is the same on all."""
     cfg, nodes = _build(case, renderer)
     for name in cfg.cameras:
         if name == "wrist":
@@ -109,15 +97,21 @@ def test_drift_fixed_camera_projection_follows_the_renderer(case, renderer: str)
             assert getattr(camera, field) == getattr(cfg.cameras[name], field), field
 
 
+@pytest.mark.parametrize("case", CASES, ids=[case.id for case in CASES])
+def test_a_task_that_redraws_its_scenes_look_draws_no_ground(case: TaskCase) -> None:
+    """Such a task shows its dome light's HDR where the ground would be, on every renderer:
+    the ground is authored as a collider that draws nothing, since Newton's renderer fixes
+    the shapes it draws when its model is built. A depth-only student keeps its ground."""
+    cfg = case.cfg_factory()
+    nodes = cfg.build_program(fake_env_for(cfg)).graph.nodes
+    ground = next(node for node in nodes.values() if isinstance(node, GroundPlaneNode))
+    assert ground.cfg.visible == ("visual_randomization" not in nodes)
+
+
 @pytest.mark.parametrize("renderer", ["ovrtx", "newton_warp"])
 @pytest.mark.parametrize("case", WRIST_CASES, ids=[case.id for case in WRIST_CASES])
 def test_drift_wrist_camera_keeps_refusing_non_rtx(case, renderer: str) -> None:
     """The wrist's measured intrinsics reach the camera node and require Isaac RTX."""
-    if renderer == "ovrtx" and _has_fisheye(case):
-        # This rig refuses its fixed fisheye before reaching the wrist's setup guard.
-        with pytest.raises(ValueError, match="fisheye camera renders on isaac_rtx or newton_warp"):
-            _build(case, renderer)
-        return
     cfg, nodes = _build(case, renderer)
     wrist = nodes["wrist_camera"].cfg
     record = mounted_camera_params(_camera(cfg, "wrist"))
@@ -153,9 +147,13 @@ def test_drift_unknown_renderer_refused_at_build() -> None:
 
 # ── the robot's texture atlas on newton_warp ─────────────────────────────────
 
-# The program robots whose meshes bind UDIM albedo textures: the Rizon-Sharpa asset (the
-# Kuka-Allegro assets bind none, and the bake refuses an asset without them).
-UDIM_ROBOT_USDS = {"rizon4s_sharpa_no_spheres_generated.usd"}
+# The program robots whose meshes bind UDIM albedo textures: the Rizon-Sharpa asset and its
+# instanceable variant, which the clutter lift spawns (the Kuka-Allegro assets bind none, and
+# the bake refuses an asset without them).
+UDIM_ROBOT_USDS = {
+    "rizon4s_sharpa_no_spheres_generated.usd",
+    "rizon4s_sharpa_no_spheres_visual_instanceable_compact_generated.usd",
+}
 ROBOT_USDS = sorted({case.cfg_factory().robot_cfg.spawn.usd_path for case in CASES})
 ATLAS = "/machine/cache/newton_visuals/robot.usdc"
 
@@ -202,7 +200,7 @@ def test_drift_robot_renders_through_its_atlas_on_newton_warp(
     every robot on isaac_rtx and ovrtx, spawns its source's bound file."""
     env = fake_env_for(task_case.cfg_factory())
     built = env.cfg.build_program(env).graph.nodes["articulation"].cfg
-    # rebuilt on the renderer, not the whole program: a per-env object spawn refuses newton_warp
+    # rebuilt on the renderer, not the whole program: a sub-prim mesh refuses newton_warp
     cfg = type(built)(**(vars(built) | {"renderer_type": RENDERERS[renderer].renderer_type}))
     source = env.cfg.robot_cfg.spawn.usd_path
     baked = []
@@ -226,10 +224,10 @@ def test_drift_robot_renders_through_its_atlas_on_newton_warp(
 
 
 @pytest.mark.parametrize("renderer", RENDERERS)
-def test_drift_per_env_object_spawning_is_refused_on_newton_warp(renderer: str) -> None:
-    """The newton_warp renderer has no per-env object texture binding, so per-env
-    spawning renders only on isaac_rtx and ovrtx, regardless of the physics backend."""
-    # the cfg defaults to the clone plan, so the test turns per-env spawning on to reach the refusal
+def test_drift_per_env_object_spawning_builds_on_every_renderer(renderer: str) -> None:
+    """Per-env spawning renders on every renderer, regardless of the physics backend: the
+    object source is built per env and told the renderer."""
+    # the cfg defaults to the clone plan, so the test turns per-env spawning on
     task_id = "Dextrah-RizonSharpa-Lift-Distill-Program"
     (case,) = [case for case in VISION_CASES if case.id == task_id]
     assert not _spawns_per_env(case)
@@ -237,8 +235,6 @@ def test_drift_per_env_object_spawning_is_refused_on_newton_warp(renderer: str) 
     cfg.objects.spawn_per_env = True
     env = fake_env_for(cfg)
     env.cfg.renderer_cfg = RENDERERS[renderer]
-    if renderer != "newton_warp":
-        cfg.build_program(env)
-        return
-    with pytest.raises(ValueError, match="spawn_objects_per_env=True.*newton_warp"):
-        cfg.build_program(env)
+    object_source = cfg.build_program(env).graph.nodes["obj"].cfg
+    assert object_source.spawn_objects_per_env is True
+    assert object_source.renderer_type == renderer

@@ -53,7 +53,7 @@ import torch
 from dex_tensors import engine
 from dex_tensors.engine import Tick
 
-from dextrah.nodes.camera_rig import resolve_camera_rig
+from dextrah.nodes.camera_rig import renders_rgb, resolve_camera_rig
 from dextrah.nodes.gripper import HomeCenteredActionTargetsNodeCfg
 from dextrah.nodes.kinematics import ConstantsNodeCfg
 from dextrah.nodes.scene.mesh_object import MeshObjectSourceNodeCfg
@@ -122,7 +122,8 @@ class DroidLiftScene:
         tick: the sim tick the sources refresh on.
         adr: the curriculum's value provider (spawn-noise and spawn-width ranges).
         reset_robots_on_first_only / robot_cfg / renderer_type / joint_rand_lower /
-            joint_rand_upper: the ``RobotRig``'s. The renderer is also the mesh source's.
+            joint_rand_upper / ground_visible: the ``RobotRig``'s. The renderer is also the
+            mesh source's.
         objects_dir / spawn_objects_per_env / object_scale_min / object_scale_max: the mesh
             library, its scene-setup mode and its scale range.
         x_center / y_center / left_right_offset / height_above_table: the spawn centre.
@@ -143,6 +144,7 @@ class DroidLiftScene:
         renderer_type: str | None,
         joint_rand_lower: list[float] | None,
         joint_rand_upper: list[float] | None,
+        ground_visible: bool,
         objects_dir: str,
         spawn_objects_per_env: bool,
         object_scale_min: float,
@@ -169,6 +171,7 @@ class DroidLiftScene:
             renderer_type=renderer_type,
             joint_rand_lower=joint_rand_lower,
             joint_rand_upper=joint_rand_upper,
+            ground_visible=ground_visible,
             sim_io=articulation_io,
         )
         self.ground, self.lighting = robot_rig.ground, robot_rig.lighting
@@ -298,6 +301,7 @@ class DroidLiftTask:
             renderer_type=scene_renderer_type(cfg),
             joint_rand_lower=cfg.joint_reset.lower,
             joint_rand_upper=cfg.joint_reset.upper,
+            ground_visible=not renders_rgb(cfg.cameras),
             objects_dir=cfg.objects.dir,
             spawn_objects_per_env=cfg.objects.spawn_per_env,
             object_scale_min=cfg.objects.scale_min,

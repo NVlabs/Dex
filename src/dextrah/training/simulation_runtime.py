@@ -14,35 +14,18 @@ import os
 import sys
 import traceback
 from argparse import Namespace
-from contextlib import ExitStack
+from contextlib import AbstractContextManager, ExitStack
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from isaaclab.envs import DirectRLEnvCfg, ManagerBasedRLEnvCfg
+    from isaaclab.physics.physics_manager_cfg import PhysicsCfg
 
 _BOOTSTRAP_ENV = "DEXTRAH_RESOLVED_KIT_LAUNCH"
 
 
-def _needs_kit(config_scan, args):
-    """Public Scan headline plus the launcher's explicit Kit requirements."""
-    visualizers = args.get("visualizer") or []
-    if isinstance(visualizers, str):
-        visualizers = visualizers.split(",")
-    livestream = args.get("livestream", -1)
-    if livestream is None or int(livestream) < 0:
-        livestream = os.environ.get("LIVESTREAM", 0)
-    return bool(
-        config_scan.needs_kit
-        or config_scan.visualizer_intent["has_kit_visualizer"]
-        or "kit" in [str(value).strip().lower() for value in visualizers]
-        or args.get("experience")
-        or int(livestream) > 0
-        or args.get("require_kit")
-    )
-
-
-def _start_kit(launcher_args):
-    """Start Kit through AppLauncher, ending the process if it cannot start.
+def _start_kit(launcher_args: dict[str, Any]) -> AbstractContextManager[PhysicsCfg | None]:
+    """Start Kit with resolved arguments, ending the process if it cannot start.
 
     A failed start can leave Kit half up, and its automatic shutdown at
     interpreter exit can hang on the device that failed: a rank whose GPU could
@@ -51,13 +34,22 @@ def _start_kit(launcher_args):
     the error is reported and the process ends with status 1 at once, which
     torchrun sees and ends the job.
     """
-    from isaaclab.app import AppLauncher
+    from isaaclab.app import launch_simulation
 
-    # AppLauncher consumes/replaces sys.argv while starting Kit. The
+    # Start only Kit before task imports. Express the already-resolved Kit viewer
+    # choice explicitly so validation of the bootstrap config cannot replace it.
+    bootstrap_args = dict(
+        launcher_args,
+        require_kit=True,
+        visualizer=["kit"] if launcher_args["kit_visualizer"] else ["none"],
+    )
+    # KitLauncher consumes/replaces sys.argv while starting Kit. The
     # application parser still needs the original arguments afterwards.
     application_argv = sys.argv.copy()
     try:
-        return AppLauncher(launcher_args).app
+        runtime = launch_simulation(None, bootstrap_args)
+        runtime.__enter__()
+        return runtime
     except Exception:
         traceback.print_exc()
         sys.stdout.flush()
@@ -79,14 +71,14 @@ class SimulationRuntime(ExitStack):
         self._bootstrapped_kit = bootstrap is not None
         if bootstrap is not None:
             self._app = _start_kit(json.loads(bootstrap))
-            # AppLauncher's own status-aware atexit handles setup/import failures
+            # KitLauncher's own status-aware atexit handles setup/import failures
             # before the caller's main handler. Registering close() here would
             # run first and mask those failures with its default success status.
 
     def _close_app(self, exit_code):
         app, self._app = self._app, None
         if app is not None:
-            app.close(exit_code=exit_code)
+            app.__exit__(SystemExit, SystemExit(exit_code), None)
 
     def close(self, *, exit_code=0):
         """Clean up the runtime before forwarding the caller's status to Kit."""
@@ -129,7 +121,7 @@ class SimulationRuntime(ExitStack):
         Returns:
             Launcher arguments incorporating the task's runtime requirements.
         """
-        from isaaclab.app import launch_simulation, scan
+        from isaaclab.app import validate_launch
 
         launcher_args = vars(args).copy()
         if launcher_args.get("physics"):
@@ -147,8 +139,8 @@ class SimulationRuntime(ExitStack):
         # renderer metadata when present. Native configs expose cameras directly.
         if hasattr(cfg, "renderer_cfg") and cfg.renderer_cfg.renderer_type == "isaac_rtx":
             launcher_args["require_kit"] = True
-        config_scan = scan(cfg, launcher_args)
-        needs_kit = _needs_kit(config_scan, launcher_args)
+        _, kit_sources = validate_launch(cfg, launcher_args)
+        needs_kit = bool(kit_sources)
         if self._prepared_needs_kit is False and needs_kit:
             task = getattr(args, "task", type(cfg).__name__)
             raise ValueError(
@@ -156,17 +148,8 @@ class SimulationRuntime(ExitStack):
                 "declare requires_kit=True on its env config before finalization."
             )
         if needs_kit and self._app is None:
-            if config_scan.has_ovrtx or config_scan.has_ovphysx_physics:
-                # Let the public launcher explain invalid combinations before
-                # any restart (OVRTX/OvPhysX cannot share a process with Kit).
-                self.enter_context(launch_simulation(cfg, launcher_args))
-                raise RuntimeError("Unexpectedly accepted an incompatible Kit runtime")
-            launcher_args["enable_cameras"] = bool(
-                launcher_args.get("enable_cameras")
-                or config_scan.has_kit_camera
-                or config_scan.visualizer_intent["has_kit_streaming_view"]
-            )
-            launcher_args["visualizer_intent"] = config_scan.visualizer_intent
+            if launcher_args.get("device") is None:
+                launcher_args["device"] = cfg.sim.device
             environment = dict(os.environ)
             environment[_BOOTSTRAP_ENV] = json.dumps(launcher_args, default=os.fspath)
             print(

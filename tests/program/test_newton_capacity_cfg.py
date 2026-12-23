@@ -5,7 +5,6 @@ a CPU model, as the manager builds it.
 """
 
 import re
-import warnings
 from dataclasses import MISSING
 
 import numpy as np
@@ -61,7 +60,7 @@ def test_a_stated_newton_capacity_reaches_the_pipeline_args() -> None:
         ("broad_phase", "sap"),
         ("reduce_contacts", False),
         ("rigid_contact_max", 1000),
-        ("soft_contact_margin", 0.02),
+        ("soft_contact_gap", 0.02),
     ],
 )
 def test_newton_collision_settings_besides_the_capacity_are_pinned(
@@ -107,12 +106,9 @@ def test_the_stated_newton_pipeline_differs_from_the_unconfigured_one_only_in_ca
     )
     builder.add_shape_mesh(-1, mesh=triangle)
     model = builder.finalize(device="cpu")
-    with warnings.catch_warnings():
-        # Isaac Lab passes Newton's deprecated soft_contact_margin alias of soft_contact_gap.
-        warnings.simplefilter("ignore", DeprecationWarning)
-        stated = newton.CollisionPipeline(
-            model, **_stated().sim.physics.collision_cfg.to_pipeline_args()
-        )
+    stated = newton.CollisionPipeline(
+        model, **_stated().sim.physics.collision_cfg.to_pipeline_args()
+    )
     unconfigured = newton.CollisionPipeline(model, broad_phase="explicit")
     assert _pipeline_settings(stated) == _pipeline_settings(unconfigured)
     assert unconfigured.narrow_phase.triangle_pairs.shape[0] == 1_000_000

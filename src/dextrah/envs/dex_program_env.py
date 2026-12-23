@@ -105,7 +105,7 @@ class DexProgramEnv(DirectRLEnv):
         profile = RobotProfile(cfg.profile_cfg)
         profile.load_urdf()
         self._action_layout = create_action_layout(profile)
-        cfg.action_space = self._action_layout.total_dim
+        cfg.action_space = self._action_layout.total_dim + cfg.non_robot_action_dim()
         self.profile = profile
 
         # BEFORE super(): DirectRLEnv.__init__ calls _setup_scene(), which
@@ -122,7 +122,6 @@ class DexProgramEnv(DirectRLEnv):
             if self.physics_backend is PhysicsBackend.NEWTON
             else None
         )
-        self._newton_steps_seen = 0
 
         super().__init__(cfg, render_mode, **kwargs)
         self._check_runtime_physics()
@@ -174,9 +173,7 @@ class DexProgramEnv(DirectRLEnv):
         env_K <- prototype K, assume it."""
         if self.physics_backend is not PhysicsBackend.NEWTON:
             return
-        from isaaclab_newton.physics import NewtonManager
-
-        world_count = int(NewtonManager.get_model().world_count)
+        world_count = int(self.sim.backend_manager.backend.model.world_count)
         if world_count != self.num_envs:
             raise RuntimeError(
                 f"Newton constructed {world_count} physics worlds for "
@@ -350,7 +347,7 @@ class DexProgramEnv(DirectRLEnv):
 
     def _configure_observation_cadence(self) -> None:
         from dextrah.nodes.delay import CameraDelayNode
-        from dextrah.nodes.scene.camera import CameraSourceNode
+        from dextrah.nodes.scene.camera import ImageSourceNode
 
         self._observation_refs = self.program.observation_refs()
         self._auxiliary_refs = self.program.auxiliary_refs()
@@ -362,7 +359,7 @@ class DexProgramEnv(DirectRLEnv):
         self._cadence_obs = None
         self._pending_reset_renders = False
         self._cadence_cameras = tuple(
-            node for node in self.program.graph.nodes.values() if isinstance(node, CameraSourceNode)
+            node for node in self.program.graph.nodes.values() if isinstance(node, ImageSourceNode)
         )
         self._camera_history_refs = tuple(
             self.program.graph.ref(key)
@@ -461,8 +458,7 @@ class DexProgramEnv(DirectRLEnv):
         # this module after the first Newton step.
         from dextrah.newton.capture import require_runtime_cuda_graph
 
-        self._newton_steps_seen += 1
-        require_runtime_cuda_graph(self._newton_solver, self._newton_steps_seen)
+        require_runtime_cuda_graph(self.sim.backend_manager, self._newton_solver)
 
     def _get_observations(self) -> dict[str, Any]:
         """Return borrowed observation mappings and tensors, valid until the next step.

@@ -21,6 +21,7 @@ from isaaclab.assets import BaseRigidObject
 from isaaclab.managers import EventManager, SceneEntityCfg
 from isaaclab.utils.string import string_to_callable
 
+from dextrah.adr.events import COLLECTION_MATERIAL
 from dextrah.adr.material_event import CurrentRangeRigidBodyMaterial
 from dextrah.compat.isaaclab_presets import resolve_presets
 from dextrah.envs import list_tasks
@@ -30,6 +31,9 @@ from dextrah.envs.program_env_cfg import (
     assemble_runtime_cfg,
     freeze,
     validate_program_cfg,
+)
+from dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg import (
+    DextrahRizonSharpaClutterLiftProgramEnvCfg,
 )
 from dextrah.envs.rizon_sharpa.lift.program_env_cfg import DextrahRizonSharpaLiftProgramEnvCfg
 from dextrah.nodes.scene.adr_stepper import ADRStepperNodeCfg, adr_boundary
@@ -294,6 +298,17 @@ def test_validation_refuses_a_range_that_is_not_a_material(
         validate_program_cfg(cfg)
 
 
+@pytest.mark.parametrize("table", ["physics_adr_initial_ranges", "physics_adr_ranges"])
+def test_validation_refuses_a_collection_range_that_is_not_a_material(table: str) -> None:
+    # The clutter's objects are a collection, whose material term keeps its own func.
+    cfg = resolve_presets(DextrahRizonSharpaClutterLiftProgramEnvCfg())
+    assert cfg.physics_dr()[MATERIAL_TERMS[1]].func == COLLECTION_MATERIAL
+    getattr(cfg, table)[MATERIAL_TERMS[1]]["restitution_range"] = (0.0, 1.1)
+    expected = f"{table}['{MATERIAL_TERMS[1]}']['restitution_range']=(0.0, 1.1)"
+    with pytest.raises(ValueError, match=re.escape(expected)):
+        validate_program_cfg(cfg)
+
+
 def test_record_carries_ranges_and_repeated_assembly_preserves_them() -> None:
     cfg = _degenerate_cfg()
     validate_program_cfg(cfg)
@@ -339,6 +354,9 @@ def test_registered_materials_and_term_list(task_id: str) -> None:
     if isinstance(cfg, DextrahDroidLiftProgramEnvCfg):
         # The Droid lift declares no armature range, so it builds no armature term.
         del expected_events["robot_joint_armature"]
+    if isinstance(cfg, DextrahRizonSharpaClutterLiftProgramEnvCfg):
+        # The clutter's objects are one collection, whose materials its own event writes.
+        expected_events["object_physics_material"] = COLLECTION_MATERIAL
     for name in MATERIAL_TERMS:
         assert cfg.adr_cfg_dict[name] == cfg.physics_adr_ranges[name]
     actual_events = {

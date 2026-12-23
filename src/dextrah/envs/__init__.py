@@ -9,6 +9,7 @@ PROGRAM_TASK_MODULES = (
     "dextrah.envs.kuka_allegro.cspace_reposing.gym_setup",
     "dextrah.envs.kuka_allegro.insertion.fmb.gym_setup",
     "dextrah.envs.kuka_allegro.lift.gym_setup",
+    "dextrah.envs.rizon_sharpa.clutter_lift.gym_setup",
     "dextrah.envs.rizon_sharpa.cspace_reposing.gym_setup",
     "dextrah.envs.rizon_sharpa.insertion.bookshelf_shoe.gym_setup",
     "dextrah.envs.rizon_sharpa.insertion.fmb.gym_setup",

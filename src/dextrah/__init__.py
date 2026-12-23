@@ -2,7 +2,7 @@
 
 from dextrah.checkout import check_dex_tensors_beside_dextrah
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # Every process that runs dextrah's nodes imports this package, so a stale engine copy earlier on
 # sys.path is refused here, as an ImportError of this import, before any node runs. A script that

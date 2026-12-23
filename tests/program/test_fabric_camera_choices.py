@@ -9,6 +9,11 @@ from dextrah.robots.cell import RobotCellCfg
 from tests.program.conftest import CASES, TaskCase, fake_env_for
 
 CAMERA_CASES = [case for case in CASES if case.cfg_factory().cameras]
+# The tasks that render through a camera of their own, not a ``cfg.cameras`` stream.
+FOVEATED_IDS = {
+    "Dextrah-RizonSharpa-FoveatedClutterLift-Program",
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program",
+}
 
 
 @pytest.mark.parametrize("case", CAMERA_CASES, ids=[case.id for case in CAMERA_CASES])
@@ -42,7 +47,8 @@ def test_registered_fabric_execution_matches_rendering(case: TaskCase) -> None:
     program = cfg.build_program(fake_env_for(cfg))
     fabrics = [node for node in program.graph.nodes.values() if isinstance(node, FabricNode)]
     assert fabrics
-    assert all(node.cfg.eager is bool(cfg.cameras) for node in fabrics)
+    renders = bool(cfg.cameras) or case.id in FOVEATED_IDS
+    assert all(node.cfg.eager is renders for node in fabrics)
 
 
 @pytest.mark.parametrize("case", CAMERA_CASES, ids=[case.id for case in CAMERA_CASES])

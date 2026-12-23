@@ -38,6 +38,9 @@ class Curriculum:
         static_params_dict: the held scalars (``category -> name -> value``).
         log_linear_paths: ADR groups interpolated log-linearly (the fabric gains).
         adr_io: the stepper's ``sim_io``; None = the env's own ADR.
+        sustained_success: a Feedback the task connects to a ``SuccessStreakNode``'s
+            flag, on which the stepper then advances in place of the per-episode
+            success gate; None = that gate.
     """
 
     def __init__(
@@ -50,10 +53,14 @@ class Curriculum:
         static_params_dict: Mapping[str, Mapping[str, float]],
         log_linear_paths: tuple[str, ...],
         adr_io: ADRStepperSim | None = None,
+        sustained_success: Feedback | None = None,
     ) -> None:
         self.mean_success = Feedback()
         self.adr_stepper = ADRStepperNodeCfg(**adr_boundary(env.cfg)).make(
-            env, mean_success=self.mean_success, sim_io=adr_io
+            env,
+            mean_success=self.mean_success,
+            sustained_success=sustained_success,
+            sim_io=adr_io,
         )
         self.adr = ADRValueProviderNodeCfg(
             adr_custom_cfg_dict=adr_custom_cfg_dict,

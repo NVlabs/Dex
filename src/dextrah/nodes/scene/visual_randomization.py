@@ -14,16 +14,18 @@ import numpy as np
 import torch
 from dex_tensors.engine import NodeCfg, Ref
 
+from dextrah.assets.dome_light_textures import cached_dome_light_texture, read_dome_light_texture
 from dextrah.assets.tree_paths import DISTILLATION_TEXTURES_TREE, tree_file
+from dextrah.nodes.scene.world import dome_light_paths
 from dextrah.program.bases import IdempotentPrivilegedNode
 
 if TYPE_CHECKING:
     import warp as wp
     from newton import Model
-    from newton._src.sensors.warp_raytrace.types import TextureData
     from pxr import Gf, Sdf, Usd
 
     from dextrah.envs.dex_program_env import DexProgramEnv
+    from dextrah.newton.environment_maps import EnvironmentMaps
     from dextrah.nodes.fixture import FixtureSourceNode
     from dextrah.ovrtx.scene_updates import OVRTXSceneUpdates, VisualValue
 
@@ -39,6 +41,28 @@ if TYPE_CHECKING:
 _DOME_LIGHT_TEXTURES = "dome_light_textures"
 OBJECT_TEXTURES = "object_textures"
 _TABLE_TEXTURES = "curated_table_textures"
+
+# The newton_warp renderer keeps every texture a reset has drawn on the GPU, uncompressed,
+# for the life of the env: at their own sizes (up to 8192 x 8192) the object textures alone
+# are 22.8 GiB, in every process. Its cameras are a few hundred pixels wide, and a texture
+# covers a part of one, so nothing a camera resolves is lost at this side [pixels].
+NEWTON_TEXTURE_MAX_SIDE = 1024
+
+# One dome light's draw: its HDR texture's place among the scanned ones, its rotation in
+# the world as an xyzw quaternion of shape (4,), and its intensity in USD dome-light units.
+DomeLightDraw = tuple[int, np.ndarray, float]
+
+
+def bounded_newton_texture(pixels: np.ndarray) -> np.ndarray:
+    """``pixels`` (H, W, C) uint8, averaged over square blocks of the smallest whole side
+    that brings both sides within ``NEWTON_TEXTURE_MAX_SIDE`` (rows and columns short of a
+    last block are dropped); a texture within the bound is returned as it is."""
+    factor = -(-max(pixels.shape[:2]) // NEWTON_TEXTURE_MAX_SIDE)
+    if factor == 1:
+        return pixels
+    height, width = pixels.shape[0] // factor, pixels.shape[1] // factor
+    blocks = pixels[: height * factor, : width * factor].reshape(height, factor, width, factor, -1)
+    return blocks.mean(axis=(1, 3), dtype=np.float32).round().astype(np.uint8)
 
 
 class VisualRandomizationNode(IdempotentPrivilegedNode):
@@ -87,6 +111,7 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         self._camera = camera
         self._fixture = fixture
         self._newton_init_done = None
+        self._newton_dome_maps: EnvironmentMaps | None = None
         self._ovrtx_updates: OVRTXSceneUpdates | None = None
         self._setup_done = False
 
@@ -129,8 +154,13 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         )
         self._table_textures = sorted(glob.glob(os.path.join(table_dir, "*.png")))
 
-        if cfg.randomize_dome_light and not is_newton and len(self._dome_textures) == 0:
+        if cfg.randomize_dome_light and len(self._dome_textures) == 0:
             raise ValueError(f"No dome light EXR textures found in {dome_dir}")
+        if cfg.dome_light_texture_width_px is not None:
+            self._dome_textures = [
+                cached_dome_light_texture(texture, cfg.dome_light_texture_width_px)
+                for texture in self._dome_textures
+            ]
         if cfg.randomize_object_materials and len(self._object_textures) == 0:
             raise ValueError(f"No object textures found in {obj_dir}")
         if (cfg.randomize_table_materials or cfg.randomize_board_materials) and len(
@@ -151,10 +181,17 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         if cfg.renderer_type == "ovrtx":
             self._ovrtx_updates = self._resolve_ovrtx_updates()
 
-        # Dome light (global, single prim)
-        self._dome_light_prim = stage.GetPrimAtPath("/World/Light")
-        if cfg.randomize_dome_light and not is_newton and not self._dome_light_prim.IsValid():
-            raise ValueError("Dome light prim not found at /World/Light")
+        # Dome lights: each env's own, or the one every env shares. Newton's renderer reads
+        # no USD light and is handed the textures as environment maps instead.
+        self._dome_light_prims = []
+        if cfg.randomize_dome_light and is_newton:
+            self._show_newton_dome_maps()
+        elif cfg.randomize_dome_light:
+            for path in dome_light_paths(cfg.dome_light_per_env, num_envs):
+                prim = stage.GetPrimAtPath(path)
+                if not prim.IsValid():
+                    raise ValueError(f"Dome light prim not found at {path}")
+                self._dome_light_prims.append(prim)
 
         # Object material prims (per-env)
         self._object_mat_prims = []
@@ -227,23 +264,13 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
                     env_shaders.append(prim)
                 self._robot_shader_prims.append(env_shaders)
 
-        # Optionally hide ground plane for cleaner camera rendering
-        if cfg.hide_ground_plane:
-            ground = stage.GetPrimAtPath("/World/ground")
-            if ground.IsValid():
-                self._set_visual_attribute(
-                    UsdGeom.Imageable(ground).GetVisibilityAttr(), UsdGeom.Tokens.invisible
-                )
-                print("[visual_randomization] Ground plane hidden")
-
         # Set initial dome light texture during setup (before first render).
         # Without this, the first frames render with default lighting until
         # the first reset triggers the randomization.
         if cfg.randomize_dome_light and not is_newton and len(self._dome_textures) > 0:
-            texture = random.choice(self._dome_textures)
-            self._set_visual_attribute(
-                self._dome_light_prim.GetAttribute("inputs:texture:file"), texture
-            )
+            for prim in self._dome_light_prims:
+                texture = random.choice(self._dome_textures)
+                self._set_visual_attribute(prim.GetAttribute("inputs:texture:file"), texture)
 
         # Pre-create typed shader inputs on all randomization targets BEFORE
         # the first randomization (which runs inside Sdf.ChangeBlock — see
@@ -380,15 +407,21 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         renderer_type = cfg.renderer_type
         is_newton = renderer_type == "newton_warp"
 
-        # --- Dome light (global, probabilistic) ---
-        # RTX-only: Newton does not consume OmniPBR/dome edits from USD after
-        # the visualizer model is prebuilt.
-        if (
-            cfg.randomize_dome_light
-            and not is_newton
-            and random.random() < cfg.dome_light_probability
-        ):
-            self._randomize_dome_light(max_dome_idx)
+        # --- Dome lights (probabilistic) ---
+        # An env's own dome light is re-drawn at that env's reset; the one every env
+        # shares, at any reset.
+        if cfg.randomize_dome_light:
+            domes = np_env_ids if cfg.dome_light_per_env else (0,)
+            draws = {
+                int(dome): self._draw_dome_light(max_dome_idx)
+                for dome in domes
+                if random.random() < cfg.dome_light_probability
+            }
+            if is_newton:
+                self._show_newton_dome_lights(draws)
+            else:
+                for dome, draw in draws.items():
+                    self._write_dome_light(self._dome_light_prims[dome], draw)
 
         if is_newton:
             if cfg.randomize_object_materials:
@@ -445,6 +478,73 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         if self._ovrtx_updates is not None:
             self._ovrtx_updates.flush()
 
+    # ── Dome lights (one draw, written to USD or shown by Newton's renderer) ─
+
+    def _draw_dome_light(self, max_texture_idx: int) -> DomeLightDraw:
+        """One dome light's HDR texture among the first ``max_texture_idx``, a uniform
+        random rotation and an intensity."""
+        from scipy.spatial.transform import Rotation as R
+
+        texture = random.randrange(max_texture_idx)
+        quat_xyzw = R.random().as_quat()
+        intensity = np.random.uniform(*self.cfg.dome_light_intensity_range)
+        return texture, quat_xyzw, float(intensity)
+
+    def _show_newton_dome_maps(self) -> None:
+        """Hand Newton's renderer the dome-light textures as environment maps, every dome
+        light's first draw made.
+
+        Raises:
+            TypeError: The camera's renderer is not Dextrah's Newton renderer.
+        """
+        from dextrah.newton.environment_maps import EnvironmentMaps, display_encoded
+        from dextrah.newton.renderer import DextrahNewtonWarpRenderer
+
+        renderer = self.env.sim.get_or_create_backend(self._camera.cfg.renderer_cfg)
+        if not isinstance(renderer, DextrahNewtonWarpRenderer):
+            raise TypeError(
+                f"{type(self).__name__} shows dome lights under Newton through Dextrah's "
+                f"renderer; camera {self._camera.cfg.name!r} renders with "
+                f"{type(renderer).__name__}. Select renderer=newton_warp to use "
+                "DextrahNewtonWarpRenderer."
+            )
+        num_envs = self.info.num_envs
+        self._newton_dome_maps = EnvironmentMaps(
+            [display_encoded(read_dome_light_texture(path)) for path in self._dome_textures],
+            num_envs,
+            str(renderer.backend.device),
+        )
+        dome_count = num_envs if self.cfg.dome_light_per_env else 1
+        self._show_newton_dome_lights(
+            {dome: self._draw_dome_light(len(self._dome_textures)) for dome in range(dome_count)}
+        )
+        renderer.show_environment_maps(self._newton_dome_maps, shown_for=type(self).__name__)
+
+    def _show_newton_dome_lights(self, draws: dict[int, DomeLightDraw]) -> None:
+        """Show dome lights' draws behind their worlds: an env's own behind its world, the
+        one every env shares behind them all.
+
+        Args:
+            draws: Each re-drawn dome light's draw, by its env, or by 0 when it is shared.
+        """
+        from dextrah.newton.environment_maps import dome_light_gain
+
+        if not draws:
+            return
+        worlds = np.fromiter(draws, dtype=np.int64, count=len(draws))
+        textures, rotations_xyzw, intensities = (
+            np.array(column) for column in zip(*draws.values())
+        )
+        if not self.cfg.dome_light_per_env:
+            num_envs = self.info.num_envs
+            worlds = np.arange(num_envs)
+            textures = np.repeat(textures, num_envs)
+            rotations_xyzw = np.repeat(rotations_xyzw, num_envs, axis=0)
+            intensities = np.repeat(intensities, num_envs)
+        self._newton_dome_maps.assign(
+            worlds, textures, rotations_xyzw, dome_light_gain(intensities)
+        )
+
     # ── Newton runtime ADR (writes to newton model + render context) ───────
 
     def _ensure_newton_adr_initialized(self) -> None:
@@ -453,67 +553,33 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
             return
 
         try:
-            from newton._src.utils.texture import load_texture, normalize_texture
+            from newton.sensors import SensorCamera
+            from newton.utils import load_texture, normalize_texture
         except ImportError as exc:
             self._newton_init_done = "fail"
             raise RuntimeError(
-                "Newton visual randomization requires newton._src.utils.texture, but it could not be imported."
+                "Newton visual randomization requires Newton's camera and texture utilities."
             ) from exc
 
         try:
-            renderer = self._camera.sensor._renderer
+            renderer = self.env.sim.get_or_create_backend(self._camera.cfg.renderer_cfg)
             sensor = renderer.newton_sensor
+            existing_textures, texture_ids = renderer.get_texture_data()
+            self._newton_update_texture_data = renderer.update_texture_data
+            self._newton_texture_type = SensorCamera.TextureData
         except AttributeError as exc:
             self._newton_init_done = "fail"
             raise RuntimeError(
-                f"Newton visual randomization requires camera {self._camera.cfg.name!r}'s "
-                "sensor to expose a renderer with a newton_sensor."
+                "Newton visual randomization requires the dependency texture patch and "
+                "renderer texture API. Run scripts/apply_isaac_patches.sh and install "
+                "the matching Isaac Lab stage-reuse patch."
             ) from exc
-
-        render_context_names = [
-            attr_name for attr_name in dir(sensor) if attr_name.endswith("__render_context")
-        ]
-        if not render_context_names:
-            self._newton_init_done = "fail"
-            raise RuntimeError(
-                "Newton visual randomization requires the tiled camera's newton_sensor to expose a render context."
-            )
-        rc = getattr(sensor, render_context_names[0])
-        if not hasattr(rc, "shape_texture_ids"):
-            self._newton_init_done = "fail"
-            raise RuntimeError(
-                "Newton visual randomization requires the tiled camera's "
-                "newton_sensor render context to expose shape_texture_ids."
-            )
-
-        update_texture_data = getattr(renderer, "update_texture_data", None)
-        if update_texture_data is None and renderer.camera_graph_capturable:
-            self._newton_init_done = "fail"
-            raise RuntimeError(
-                "Newton visual randomization cannot replace stock texture arrays "
-                "with camera-graph capture enabled. Use the Dextrah newton_renderer "
-                "preset with env.renderer_cfg.use_cuda_graph=False, or a renderer "
-                "providing update_texture_data."
-            )
-        if update_texture_data is None:
-            update_texture_data = self._newton_update_texture_arrays
-            texture_update_path = "stock Warp-array texture updates (camera tasks eager)"
-        else:
-            texture_update_path = "renderer.update_texture_data (renderer-owned texture updates)"
-        self._newton_update_texture_data = update_texture_data
-
-        existing_textures = []
-        for attr_name in dir(rc):
-            if attr_name.endswith("__texture_data"):
-                value = getattr(rc, attr_name, None)
-                if value is not None:
-                    existing_textures = list(value)
-                    break
 
         self._newton_load_texture = load_texture
         self._newton_normalize_texture = normalize_texture
-        self._newton_model = sensor.model
-        self._newton_rc = rc
+        # The camera sensor holds its model privately; the renderer's backend owns it.
+        self._newton_model = renderer.backend.model
+        self._newton_device = sensor.device
         # Cache the expensive GPU texture resource by path. TextureData is
         # shape-local because its repeat is randomized per environment.
         self._newton_tex_cache = {}
@@ -522,7 +588,7 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         # Host mirror of the shape → texture-id table: read once here (the
         # render context keeps no host copy), edited per reset pass and
         # uploaded whole by _newton_commit_textures — never downloaded again.
-        self._newton_tex_ids_host = rc.shape_texture_ids.numpy().copy()
+        self._newton_tex_ids_host = texture_ids
 
         self._newton_obj_shape_indices = self._newton_visible_shapes_by_env(
             self._newton_model, "/object/", self.info.num_envs
@@ -532,7 +598,7 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         )
 
         self._newton_init_done = "ok"
-        print(f"[visual_randomization] Newton textures: {texture_update_path}")
+        print("[visual_randomization] Newton textures: renderer.update_texture_data")
 
     @staticmethod
     def _newton_visible_shapes_by_env(
@@ -593,6 +659,7 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         pixels = self._newton_normalize_texture(pixels, require_channels=True)
         if pixels.dtype != np.uint8:
             pixels = pixels.astype(np.uint8, copy=False)
+        pixels = bounded_newton_texture(pixels)
         if not pixels.flags["C_CONTIGUOUS"]:
             pixels = np.ascontiguousarray(pixels)
 
@@ -603,7 +670,7 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
             normalized_coords=True,
             dtype=wp.uint8,
             num_channels=4,
-            device=self._newton_rc.device,
+            device=self._newton_device,
         )
         self._newton_tex_cache[tex_path] = texture
         return texture
@@ -613,9 +680,8 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
     ) -> int:
         """Assign texture state to a stable per-shape TextureData slot."""
         import warp as wp
-        from newton._src.sensors.warp_raytrace.types import TextureData
 
-        td = TextureData()
+        td = self._newton_texture_type()
         td.texture = self._newton_lookup_tex(tex_path)
         td.repeat = wp.vec2f(float(repeat[0]), float(repeat[1]))
 
@@ -632,23 +698,6 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
         """Push texture changes through the updater selected at initialization."""
         self._newton_update_texture_data(
             self._newton_tex_list if textures_changed else None, tex_ids
-        )
-
-    def _newton_update_texture_arrays(
-        self, textures: list[TextureData] | None, tex_ids: np.ndarray
-    ) -> None:
-        """Replace Newton's texture arrays while its camera task is eager."""
-        import warp as wp
-        from newton._src.sensors.warp_raytrace.types import TextureData
-
-        if textures is not None:
-            self._newton_rc.texture_data = wp.array(
-                textures,
-                dtype=TextureData,
-                device=self._newton_rc.device,
-            )
-        self._newton_rc.shape_texture_ids = wp.array(
-            tex_ids, dtype=wp.int32, device=self._newton_rc.device
         )
 
     def _apply_object_adr_newton(self, env_ids: np.ndarray, max_texture_idx: int) -> None:
@@ -714,30 +763,21 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
 
     # ── RTX randomization ───────────────────────────────────────────────────
 
-    def _randomize_dome_light(self, max_texture_idx: int) -> None:
-        """Randomize dome light: HDR texture, rotation, intensity."""
-        from scipy.spatial.transform import Rotation as R
-
+    def _write_dome_light(self, prim: Usd.Prim, draw: DomeLightDraw) -> None:
+        """Write one dome light's draw to its prim: HDR texture, rotation, intensity."""
         Gf = self._Gf
-
-        prim = self._dome_light_prim
-        cfg = self.cfg
-
-        # Random HDR texture
-        texture = random.choice(self._dome_textures[:max_texture_idx])
-        self._set_visual_attribute(prim.GetAttribute("inputs:texture:file"), texture)
-
-        # Random rotation (full quaternion)
-        quat = R.random().as_quat()  # [x, y, z, w] scipy convention
+        texture, quat_xyzw, intensity = draw
+        self._set_visual_attribute(
+            prim.GetAttribute("inputs:texture:file"), self._dome_textures[texture]
+        )
         self._set_visual_attribute(
             prim.GetAttribute("xformOp:orient"),
-            Gf.Quatd(float(quat[3]), Gf.Vec3d(float(quat[0]), float(quat[1]), float(quat[2]))),
+            Gf.Quatd(
+                float(quat_xyzw[3]),
+                Gf.Vec3d(float(quat_xyzw[0]), float(quat_xyzw[1]), float(quat_xyzw[2])),
+            ),
         )
-
-        # Random intensity
-        lo, hi = cfg.dome_light_intensity_range
-        intensity = np.random.uniform(lo, hi)
-        self._set_visual_attribute(prim.GetAttribute("inputs:intensity"), float(intensity))
+        self._set_visual_attribute(prim.GetAttribute("inputs:intensity"), intensity)
 
     def _randomize_sphere_lights(self, env_ids: np.ndarray) -> None:
         """Randomize per-env sphere lights above and behind the robot."""
@@ -1195,6 +1235,21 @@ class VisualRandomizationNode(IdempotentPrivilegedNode):
 class VisualRandomizationNodeCfg(NodeCfg):
     class_type = VisualRandomizationNode
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        width_px = self.dome_light_texture_width_px
+        if width_px is None:
+            return
+        if not self.randomize_dome_light:
+            raise ValueError(
+                f"{type(self).__name__}.dome_light_texture_width_px={width_px} but "
+                "randomize_dome_light=False; it would reach nothing"
+            )
+        if width_px <= 0:
+            raise ValueError(
+                f"{type(self).__name__}.dome_light_texture_width_px must be positive, got {width_px}"
+            )
+
     def validate_renderer(self, renderer_type: str, *, node_name: str) -> None:
         """Reject silent loss of visual-randomization dimensions under Newton."""
         if renderer_type != "newton_warp":
@@ -1202,7 +1257,7 @@ class VisualRandomizationNodeCfg(NodeCfg):
 
         unsupported: list[str] = []
         if self.randomize_dome_light:
-            unsupported.append("dome-light HDR, rotation, and intensity")
+            unsupported.append("dome-light illumination (its HDR shows behind the scene only)")
         if self.randomize_sphere_light:
             unsupported.append("sphere-light pose, radius, intensity, exposure, and color")
         if self.randomize_object_materials:
@@ -1225,7 +1280,8 @@ class VisualRandomizationNodeCfg(NodeCfg):
         message = (
             f"Node '{node_name}' requests visual randomization that the "
             f"newton_warp renderer cannot represent: {details}. Newton only "
-            "supports the current object/table PNG texture and tint updates. "
+            "supports the dome-light HDR as a background and the current object/table "
+            "PNG texture and tint updates. "
             "Use the RTX renderer for the full training distribution or disable "
             "the unsupported effects."
         )
@@ -1261,6 +1317,15 @@ class VisualRandomizationNodeCfg(NodeCfg):
     allow_partial_newton: bool = True
     # Resample dome texture and intensity during visual randomization.
     randomize_dome_light: bool = True
+    # True re-draws each env's own dome light at that env's reset; False re-draws the one
+    # every env shares. An RTX renderer reads the lights the rig authored
+    # (``LightingNodeCfg.dome_per_env``); newton_warp shows each env's draw behind its scene.
+    dome_light_per_env: bool
+    # The width [pixels] the dome-light textures are resampled down to, their aspect kept,
+    # each derived once into this machine's cache (``cached_dome_light_texture``); None draws
+    # them as pinned. GPU memory follows the pixel count: per dome light under an RTX
+    # renderer, per texture under newton_warp.
+    dome_light_texture_width_px: int | None
     # Resample the sphere light's pose, size, color, intensity and exposure.
     randomize_sphere_light: bool = False
     # Resample object material parameters and albedo.
@@ -1374,6 +1439,3 @@ class VisualRandomizationNodeCfg(NodeCfg):
     texture_curriculum_full_from_start: bool = False
     # ADR level used as the texture-curriculum interpolation denominator.
     num_adr_increments: int
-
-    # Hide ground plane (cleaner for camera rendering)
-    hide_ground_plane: bool = True

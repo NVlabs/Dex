@@ -26,8 +26,8 @@ def test_the_repository_deps_file_loads():
 
 def test_isaaclab_checkout_tag_keeps_its_full_commit_identity() -> None:
     lab = DEPS["isaaclab"]
-    assert lab["tag"] == "v3.0.0"
-    assert lab["commit"] == "e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4"
+    assert lab["tag"] == "v3.1.0"
+    assert lab["commit"] == "ea68a5be7af4e4bc6d8f9d8d24f51c2a189af278"
     assert f"checkout --detach {lab['tag']}\n" in readme_installation()
 
 
@@ -45,8 +45,8 @@ def test_isaaclab_checkout_tag_keeps_its_full_commit_identity() -> None:
             "must be a full commit hash",
         ),
         ('name = "dex-rl"', f'name = "{DEPS["repos"][0]["name"]}"', "names a repo twice"),
-        ('tag = "v3.0.0"', 'tag = ""', "isaaclab.tag must be a non-empty string"),
-        ('tag = "v3.0.0"', 'tag = "--detach"', "isaaclab.tag '--detach' may not start"),
+        ('tag = "v3.1.0"', 'tag = ""', "isaaclab.tag must be a non-empty string"),
+        ('tag = "v3.1.0"', 'tag = "--detach"', "isaaclab.tag '--detach' may not start"),
         (f'python = "{DEPS["python"]}"', 'python = "3.12.1"', "major.minor version"),
         ('name = "dex-rl"', 'name = "../dex-rl"', "is not a directory name"),
         ('"wandb>=0.29,<0.30"', '"--index-url=https://elsewhere"', "pins '--index-url"),
@@ -58,7 +58,12 @@ def test_isaaclab_checkout_tag_keeps_its_full_commit_identity() -> None:
             '"git+https://x/wandb"',
             "must start with the name of what it pins",
         ),
-        ('extras = ["ov[ovrtx]"]', 'extras = "ov[ovrtx]"', "isaaclab.extras must be a list"),
+        (
+            'extras = ["isaacsim", "sb3", "skrl", "rl-games", "rsl-rl", "ovrtx", "fovi", "video"]',
+            'extras = "isaacsim"',
+            "isaaclab.extras must be a list",
+        ),
+        ('"isaacsim", "sb3"', '"--isaacsim", "sb3"', "isaaclab.extras '--isaacsim' may not"),
         (f'python = "{DEPS["python"]}"', "python = 3.12", "python must be a non-empty string"),
         (
             'url = "https://github.com/NVlabs/DexRL.git"',
@@ -66,9 +71,17 @@ def test_isaaclab_checkout_tag_keeps_its_full_commit_identity() -> None:
             "may not start with '-'",
         ),
         ('python = "', 'patches = ["x.patch"]\npython = "', "that deps.py does not know"),
+        ('extras = ["language"]', 'extras = "language"', "repos[].extras must be a list"),
+        ('extras = ["language"]', 'extras = ["Language"]', "extra 'Language' is not a normalized"),
+        ('extras = ["language"]', 'extras = ["-e"]', "extra '-e' is not a normalized"),
+        (
+            'ref = "release/1.1.0"\nextras = []\n',
+            'ref = "release/1.1.0"\n',
+            "has no repos[].extras",
+        ),
         ("@sha256:", ":", "image must be repository:tag@sha256:"),
         ("@sha256:", "@sha256:0", "image must be repository:tag@sha256:"),
-        (":3.0.0@", "@", "image must be repository:tag@sha256:"),
+        (":3.1.0@", "@", "image must be repository:tag@sha256:"),
     ],
 )
 def test_a_wrong_deps_file_is_refused_naming_what_is_wrong(old, new, message):
@@ -99,7 +112,8 @@ def test_the_shell_assignments_hold_the_values_word_for_word():
     )
     script = (
         f"{deps.shell_assignments(deps.loads(deps_file))}\n"
-        'printf "%s\\n" "$DRIVER_MIN" "${PINS[@]}" "${REPO_NAMES[@]}" "${REPO_URLS[@]}"'
+        'printf "%s\\n" "$DRIVER_MIN" "${PINS[@]}" "${REPO_NAMES[@]}" "${REPO_URLS[@]}" '
+        '"${REPO_EXTRAS[@]}"'
     )
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
     assert out.stdout.splitlines() == [
@@ -108,6 +122,7 @@ def test_the_shell_assignments_hold_the_values_word_for_word():
         "wandb>=0.29,<0.30 ; python_version>'3'",
         *(repo["name"] for repo in DEPS["repos"]),
         *(repo["url"] for repo in DEPS["repos"]),
+        *(",".join(repo["extras"]) for repo in DEPS["repos"]),
     ]
 
 
@@ -143,8 +158,7 @@ SPELLED = [
     ("README.md", "isaacsim.index", f"--extra-index-url {SIM['index']} "),
     ("README.md", "isaaclab.url", f"git clone {LAB['url']} IsaacLab\n"),
     ("README.md", "isaaclab.tag", f"checkout --detach {LAB['tag']}\n"),
-    ("README.md", "isaaclab.install", f"./isaaclab.sh -i '{LAB['install']}'"),
-    *(("README.md", "isaaclab.extras", f"./isaaclab.sh -i '{extra}'") for extra in LAB["extras"]),
+    *(("README.md", "isaaclab.extras", f"--extra {extra}") for extra in LAB["extras"]),
     *(
         (
             "README.md",
@@ -164,9 +178,16 @@ def test_each_spelled_out_copy_equals_deps_toml(path, key, spelled):
 
 def test_the_readme_installs_the_repositories_and_the_pins_in_one_command():
     # The pins resolve with the repositories, not after them.
-    command = [line for line in readme_installation().splitlines() if '-e ".[dev]"' in line]
+    command = [
+        line for line in readme_installation().splitlines() if '-e ".[dev,foveated]"' in line
+    ]
     assert len(command) == 1, command
     for repo in DEPS["repos"]:
-        assert f"-e ../{repo['name']} " in command[0], repo["name"]
+        # each repo with the extras deps.toml selects, as entry.sh installs it
+        if repo["extras"]:
+            spelled = f'-e "../{repo["name"]}[{",".join(repo["extras"])}]" '
+        else:
+            spelled = f"-e ../{repo['name']} "
+        assert spelled in command[0], repo["name"]
     for pin in DEPS["pins"]:
         assert f'"{pin}"' in command[0], pin

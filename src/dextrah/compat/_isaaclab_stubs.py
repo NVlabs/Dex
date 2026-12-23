@@ -38,13 +38,9 @@ import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import MISSING
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
+from typing import Any, ClassVar, Literal, NoReturn, Self
 
 from dextrah.compat import configclass
-
-if TYPE_CHECKING:
-    # typing.Self is Python 3.11+; the Kit-free robot path also runs on JetPack 6's 3.10.
-    from typing import Self
 
 
 class StubCfg:
@@ -62,13 +58,13 @@ class StubCfg:
         for key, value in kwargs.items():
             setattr(self, key, value)
 
-    def replace(self, **kwargs: Any) -> "Self":
+    def replace(self, **kwargs: Any) -> Self:
         new = copy.copy(self)
         for key, value in kwargs.items():
             setattr(new, key, value)
         return new
 
-    def copy(self) -> "Self":
+    def copy(self) -> Self:
         return copy.copy(self)
 
     def __repr__(self) -> str:
@@ -121,7 +117,7 @@ class DirectRLEnv:
         )
 
 
-# ── renderers (isaaclab.renderers, isaaclab_physx / isaaclab_ov / isaaclab_newton) ──
+# ── renderers (isaaclab.renderers, isaaclab_isaacsim / isaaclab_ov / isaaclab_newton) ──
 
 
 @configclass
@@ -136,7 +132,7 @@ class RendererCfg:
 
 @configclass
 class IsaacRtxRendererGlobalSettingsCfg:
-    """isaaclab_physx.renderers.isaac_rtx_renderer_cfg.IsaacRtxRendererGlobalSettingsCfg."""
+    """isaaclab_isaacsim.renderers.isaac_rtx_renderer_cfg.IsaacRtxRendererGlobalSettingsCfg."""
 
     enable_translucency: bool | None = None
     enable_reflections: bool | None = None
@@ -166,11 +162,10 @@ class IsaacRtxRendererGlobalSettingsCfg:
 
 @configclass
 class IsaacRtxRendererCfg(RendererCfg):
-    """isaaclab_physx.renderers.isaac_rtx_renderer_cfg.IsaacRtxRendererCfg."""
+    """isaaclab_isaacsim.renderers.isaac_rtx_renderer_cfg.IsaacRtxRendererCfg."""
 
-    class_type: str = "isaaclab_physx.renderers.isaac_rtx_renderer:IsaacRtxRenderer"
+    class_type: str = "isaaclab_isaacsim.renderers.isaac_rtx_renderer:IsaacRtxRenderer"
     renderer_type: str = "isaac_rtx"
-    launcher_type: str | None = None
     global_settings: IsaacRtxRendererGlobalSettingsCfg = IsaacRtxRendererGlobalSettingsCfg()
     enable_scene_partitioning: bool = True
     semantic_filter: str = "*:*"
@@ -188,14 +183,19 @@ class OVRTXRendererCfg(RendererCfg):
     class_type: str = "isaaclab_ov.renderers.ovrtx_renderer:OVRTXRenderer"
     renderer_type: str = "ovrtx"
     launcher_type: ClassVar[str] = "isaaclab_ov.app:OvrtxLauncher"
+    cloning_contexts: tuple[str | type, ...] = ("isaaclab_ov.cloner:OvrtxReplicateContext",)
+    _minimal_only: bool = False
     async_rendering: bool = False
     temp_usd_dir: str | None = None
-    log_level: str = "verbose"
+    log_level: str = "error"
     log_file_path: str = os.path.join(tempfile.gettempdir(), "ovrtx_renderer.log")
+    log_to_terminal: bool = False
     enable_shadows: bool = False
     colorize_semantic_segmentation: bool = True
     colorize_instance_segmentation: bool = True
     colorize_instance_id_segmentation: bool = True
+    semantic_segmentation_mapping: dict[str, tuple[int, int, int, int]] = {}
+    motion_bvh: Literal["disable", "enable", "auto"] | None = None
 
 
 @configclass
@@ -224,20 +224,30 @@ class NewtonWarpRendererCfg(RendererCfg):
     kernel_block_dim: int = 64
 
 
-# ── physics (isaaclab_physx, isaaclab_newton) ──────────────────────────
+@configclass
+class NewtonOptixRendererCfg(NewtonWarpRendererCfg):
+    """isaaclab_newton.renderers.newton_warp_renderer_cfg.NewtonOptixRendererCfg."""
+
+    renderer_type: str = "newton_optix"
+
+
+# ── physics (isaaclab_isaacsim, isaaclab_newton) ──────────────────────────
 
 
 @configclass
 class PhysicsCfg:
-    """isaaclab.physics.PhysicsCfg: the base the backends share (no fields of its own here)."""
+    """isaaclab.physics.PhysicsCfg: the base the backends share."""
+
+    class_type: object = MISSING
+    mesh_variant_source_root: str | None = None
+    deterministic: bool = False
 
 
 @configclass
 class PhysxCfg(PhysicsCfg):
-    """isaaclab_physx.physics.physx_manager_cfg.PhysxCfg."""
+    """isaaclab_isaacsim.physics.physx_manager_cfg.PhysxCfg."""
 
-    class_type: str = "isaaclab_physx.physics.physx_manager:PhysxManager"
-    deterministic: bool = False
+    class_type: str = "isaaclab_isaacsim.physics.physx_manager:PhysxManager"
     solver_type: int = 1
     solve_articulation_contact_last: bool = False
     min_position_iteration_count: int = 1
@@ -280,12 +290,15 @@ class NewtonShapeCfg:
 class NewtonSolverCfg:
     """isaaclab_newton.physics.NewtonSolverCfg: the base the Newton solvers share."""
 
+    class_type: str = "isaaclab_newton.physics.newton_solver:NewtonSolver"
+    solver_type: str = "None"
+
 
 @configclass
 class MJWarpSolverCfg(NewtonSolverCfg):
-    """isaaclab_newton.physics.mjwarp_manager_cfg.MJWarpSolverCfg."""
+    """isaaclab_newton.physics.mjwarp_solver_cfg.MJWarpSolverCfg."""
 
-    class_type: str = "isaaclab_newton.physics.mjwarp_manager:NewtonMJWarpManager"
+    class_type: str = "isaaclab_newton.physics.mjwarp_solver:MJWarpSolver"
     solver_type: str = "mujoco_warp"
     njmax: int = 300
     nconmax: int | None = None
@@ -298,13 +311,12 @@ class MJWarpSolverCfg(NewtonSolverCfg):
     disable_sensors: bool = False
     default_actuator_gear: float | None = None
     actuator_gears: dict[str, float] | None = None
-    update_data_interval: int = 1
     save_to_mjcf: str | None = None
     impratio: float = 1.0
     cone: str = "pyramidal"
     ccd_iterations: int = 35
     enable_multiccd: bool = False
-    ls_parallel: bool = False
+    kinematic_root_mode: str = "mocap"
     use_mujoco_contacts: bool = True
     tolerance: float = 1e-06
 
@@ -315,24 +327,25 @@ class NewtonCollisionPipelineCfg:
 
     broad_phase: str = "explicit"
     reduce_contacts: bool = True
+    include_static_kinematic_pairs: bool = True
     rigid_contact_max: int | None = None
-    max_triangle_pairs: int = 1_000_000
+    max_triangle_pairs: int | None = None
     soft_contact_max: int | None = None
-    soft_contact_margin: float = 0.01
+    soft_contact_gap: float = 0.01
     enable_rigid_soft_full_surface_contact: bool = False
     requires_grad: bool | None = None
     sdf_hydroelastic_config: object | None = None
+    speculative_contact_gap_max: float | None = None
+    sdf_all_shapes: object | None = None
 
 
 @configclass
 class NewtonCfg(PhysicsCfg):
-    """isaaclab_newton.physics.newton_manager_cfg.NewtonCfg (natively ``class_type`` and
-    ``solver_cfg`` are None until post-init fills in the default MJWarp solver and its
-    manager; the filled values are the defaults here)."""
+    """isaaclab_newton.physics.newton_manager_cfg.NewtonCfg with its default solver."""
 
-    class_type: str = "isaaclab_newton.physics.mjwarp_manager:NewtonMJWarpManager"
+    class_type: str = "isaaclab_newton.physics.newton_manager:NewtonManager"
     launcher_type: str | None = None
-    deterministic: bool = False
+    mesh_variant_source_root: str = "/World/IsaacLabPrototypes"
     num_substeps: int = 1
     collision_decimation: int = 0
     debug_mode: bool = False
@@ -343,12 +356,13 @@ class NewtonCfg(PhysicsCfg):
     collision_cfg: object | None = None
     default_shape_cfg: NewtonShapeCfg = NewtonShapeCfg()
     load_visual_shapes: bool | None = None
+    sdf_mesh_reduction: float | None = None
     bvh_constructor_geometry: str = "cubql"
     bvh_constructor_scene: str = "sah"
     bvh_constructor_gaussian: str = "cubql"
 
 
-# ── materials and schemas (isaaclab.sim.spawners, isaaclab_physx.sim) ─────
+# ── materials and schemas (isaaclab.sim.spawners, isaaclab_isaacsim.sim) ─────
 
 
 @configclass
@@ -364,7 +378,7 @@ class RigidBodyMaterialBaseCfg:
 
 @configclass
 class RigidBodyMaterialCfg(RigidBodyMaterialBaseCfg):
-    """isaaclab_physx.sim.spawners.materials.physics_materials_cfg.PhysxRigidBodyMaterialCfg."""
+    """isaaclab_isaacsim.sim.spawners.materials.physics_materials_cfg.PhysxRigidBodyMaterialCfg."""
 
     compliant_contact_stiffness: float | None = None
     compliant_contact_damping: float | None = None
@@ -376,7 +390,7 @@ class RigidBodyMaterialCfg(RigidBodyMaterialBaseCfg):
 
 @configclass
 class ArticulationRootPropertiesCfg:
-    """isaaclab_physx.sim.schemas.schemas_cfg.PhysxArticulationRootPropertiesCfg."""
+    """isaaclab_isaacsim.sim.schemas.schemas_cfg.PhysxArticulationRootPropertiesCfg."""
 
     articulation_enabled: bool | None = None
     fix_root_link: bool | None = None
@@ -389,7 +403,7 @@ class ArticulationRootPropertiesCfg:
 
 @configclass
 class CollisionPropertiesCfg:
-    """isaaclab_physx.sim.schemas.schemas_cfg.PhysxCollisionPropertiesCfg."""
+    """isaaclab_isaacsim.sim.schemas.schemas_cfg.PhysxCollisionPropertiesCfg."""
 
     collision_enabled: bool | None = None
     contact_offset: float | None = None
@@ -401,7 +415,7 @@ class CollisionPropertiesCfg:
 
 @configclass
 class JointDrivePropertiesCfg:
-    """isaaclab_physx.sim.schemas.schemas_cfg.PhysxJointDrivePropertiesCfg."""
+    """isaaclab_isaacsim.sim.schemas.schemas_cfg.PhysxJointDrivePropertiesCfg."""
 
     drive_type: object | None = None
     max_force: float | None = None
@@ -415,7 +429,7 @@ class JointDrivePropertiesCfg:
 
 @configclass
 class RigidBodyPropertiesCfg:
-    """isaaclab_physx.sim.schemas.schemas_cfg.PhysxRigidBodyPropertiesCfg."""
+    """isaaclab_isaacsim.sim.schemas.schemas_cfg.PhysxRigidBodyPropertiesCfg."""
 
     rigid_body_enabled: bool | None = None
     kinematic_enabled: bool | None = None
@@ -455,6 +469,7 @@ class UsdFileCfg:
     mass_props_create_if_missing: bool = False
     rigid_props: RigidBodyPropertiesCfg | None = None
     collision_props: CollisionPropertiesCfg | None = None
+    mesh_collision_props: object | None = None
     activate_contact_sensors: bool = False
     scale: tuple[float, float, float] | None = None
     articulation_props: ArticulationRootPropertiesCfg | None = None
@@ -473,6 +488,7 @@ class UsdFileCfg:
     usd_path: str = MISSING
     variants: object | dict[str, str] | None = None
     make_uninstanceable: bool = False
+    move_rigid_body_to_root: bool = False
 
 
 # ── simulation, scene and env (isaaclab.sim, isaaclab.scene, isaaclab.envs) ─
@@ -490,6 +506,41 @@ class ViewerCfg:
     env_index: int = 0
     asset_name: str | None = None
     body_name: str | None = None
+
+
+@configclass
+class WindowCfg:
+    """isaaclab.visualizers.visualizer_cfg.WindowCfg."""
+
+    size: tuple[int, int] = (1920, 1080)
+    fps: float = 30.0
+
+
+@configclass
+class VisualizerCfg:
+    """isaaclab.visualizers.visualizer_cfg.VisualizerCfg."""
+
+    backend: object = []
+    view: object | None = None
+    window: WindowCfg = WindowCfg()
+    headless: bool = False
+    cameras: list[object] | None = None
+    eye: tuple[float, float, float] = (4.0, -4.0, 3.0)
+    lookat: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    focal_length: float = 12.0
+    background_color: tuple[float, float, float] | None = None
+    streaming_view: bool = False
+    streaming_sensor_prim_path: str | None = None
+    streaming_envs: int | list[int] = 32
+    streaming_gt_types: tuple[str, ...] = ("rgb",)
+    streaming_depth_min: float = 0.1
+    streaming_depth_max: float = 10.0
+    max_visible_envs: int | None = None
+    visible_env_indices: list[int] | None = None
+    randomly_sample_visible_envs: bool = True
+    enable_markers: bool = True
+    enable_live_plots: bool = True
+    live_plots_update_interval: int = 5
 
 
 @configclass
@@ -512,7 +563,7 @@ class SimulationCfg:
     logging_level: str = "WARNING"
     save_logs_to_file: bool = True
     log_dir: str | None = None
-    visualizer_cfgs: list = []
+    visualizer_cfgs: list[VisualizerCfg] | VisualizerCfg = VisualizerCfg()
     default_visualizer_cfg: object | None = None
 
 
@@ -523,7 +574,7 @@ class CloneCfg:
     clone_strategy: Callable[..., object] | None = None
     clone_combinations: list = []
     clone_template: str = "/World/envs/env_{}"
-    replicate_physics: bool = True
+    replicate_physics: bool | None = None
 
 
 @configclass
@@ -534,10 +585,11 @@ class InteractiveSceneCfg:
     num_envs: int = MISSING
     env_spacing: float = MISSING
     lazy_sensor_update: bool = True
-    replicate_physics: bool = True
+    replicate_physics: bool | None = None
     filter_collisions: bool = True
-    clone_in_fabric: bool = False
     clone_cfg: CloneCfg = CloneCfg()
+    export_usd_path: str | None = None
+    export_usd_localize_assets: bool = False
 
 
 @configclass
@@ -593,6 +645,7 @@ class ArticulationCfg:
     prim_path: str = MISSING
     spawn: object | None = None
     init_state: InitialStateCfg = InitialStateCfg()
+    enable_joint_wrench: bool = False
     collision_group: int = 0
     debug_vis: bool = False
     disable_shape_checks: bool | None = None
@@ -614,16 +667,12 @@ class ImplicitActuatorCfg:
     actuator_velocity_limit: dict[str, float] | float | None = None
     joint_effort_limit: dict[str, float] | float | None = None
     joint_velocity_limit: dict[str, float] | float | None = None
-    effort_limit_sim: dict[str, float] | float | None = None
-    velocity_limit_sim: dict[str, float] | float | None = None
     stiffness: dict[str, float] | float | None = MISSING
     damping: dict[str, float] | float | None = MISSING
     armature: dict[str, float] | float | None = None
     friction: dict[str, float] | float | None = None
     dynamic_friction: dict[str, float] | float | None = None
     viscous_friction: dict[str, float] | float | None = None
-    effort_limit: dict[str, float] | float | None = None
-    velocity_limit: dict[str, float] | float | None = None
 
 
 @configclass
@@ -674,7 +723,7 @@ class _AutoRtxRendererCfg(RendererCfg):
     """isaaclab_tasks.utils.presets._AutoRtxRendererCfg."""
 
     renderer_type: str = "auto_rtx"
-    launcher_type: str | None = None
+    global_settings: IsaacRtxRendererGlobalSettingsCfg = IsaacRtxRendererGlobalSettingsCfg()
 
 
 @configclass
@@ -684,5 +733,6 @@ class MultiBackendRendererCfg(PresetCfg):
     rtx: _AutoRtxRendererCfg = _AutoRtxRendererCfg()
     ovrtx: OVRTXRendererCfg = OVRTXRendererCfg()
     isaacsim_rtx: IsaacRtxRendererCfg = IsaacRtxRendererCfg()
-    newton_renderer: NewtonWarpRendererCfg = NewtonWarpRendererCfg()
+    newton_warp: NewtonWarpRendererCfg = NewtonWarpRendererCfg()
+    newton_optix: NewtonOptixRendererCfg = NewtonOptixRendererCfg()
     default: NewtonWarpRendererCfg = NewtonWarpRendererCfg()

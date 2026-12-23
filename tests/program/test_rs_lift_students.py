@@ -413,6 +413,7 @@ FIXED_NODE_FIELDS = dict(
     flip="none",
     rand_rot_range_deg=0.0,
     rand_pos_range_m=0.0,
+    mount_jitter="parent_euler",
     intrinsic_matrix=None,
     intrinsics_source_resolution=None,
     renderer_cfg=None,
@@ -678,30 +679,6 @@ def test_left_wrist_dagger_yaml_encodes_each_camera_on_its_own() -> None:
     assert normalized["algo_cfg"]["warmup"] == {"left_encoder": 5000, "wrist_encoder": 5000}
     normalized["algo_cfg"]["warmup"] = stereo["algo_cfg"]["warmup"]
     assert normalized == stereo
-
-
-def test_fisheye_wrist_dagger_yaml_differs_from_the_left_wrist_student_only_as_declared() -> None:
-    """The intended diffs vs the left+wrist student: the one-step DAgger settings the stereo
-    recipe passes, no background replacement (the fisheye stream has no depth to mask) and so no
-    background dir or backgrounds tree, and mixed precision with evaluation video, as the RS
-    FMB vision students train; everything else stays in lockstep."""
-    left_wrist = _load_yaml(AGENTS_DIR / LEFT_WRIST.dagger_yaml)
-    fisheye = _load_yaml(AGENTS_DIR / "dex_rl_dagger_fisheye_wrist_cfg.yaml")
-    one_step = load_recipe(str(recipe_path("rizon_sharpa_lift_distill_stereo"))).hydra_args
-    algo, background = fisheye["algo_cfg"], fisheye["embedding"]["augmentation"]["background"]
-    assert fisheye["rollout_horizon"] == one_step["rollout_horizon"]
-    for key in ("seq_length", "num_epochs", "minibatch_size"):
-        assert algo[key] == one_step[f"algo_cfg.{key}"], key
-    assert algo["amp"] is True and background["enabled"] is False
-    assert fisheye.pop("evaluation")["video"]["enabled"] is True
-    fisheye["rollout_horizon"] = left_wrist["rollout_horizon"]
-    for key in ("seq_length", "num_epochs", "minibatch_size", "amp"):
-        algo[key] = left_wrist["algo_cfg"][key]
-    assert "dir" not in background and "asset_trees" not in fisheye
-    background["enabled"] = True
-    background["dir"] = left_wrist["embedding"]["augmentation"]["background"]["dir"]
-    fisheye["asset_trees"] = left_wrist["asset_trees"]
-    assert fisheye == left_wrist
 
 
 @pytest.mark.parametrize("rig", RIGS, ids=lambda rig: rig.task_id)

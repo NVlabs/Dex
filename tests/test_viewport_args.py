@@ -5,6 +5,14 @@ import pytest
 from dextrah.training.video.viewport_args import enable_viewport_capture
 
 
+@pytest.fixture
+def sim_cfg():
+    from isaaclab.sim import SimulationCfg
+    from isaaclab_newton.physics import NewtonCfg
+
+    return SimulationCfg(physics=NewtonCfg(), visualizer_cfgs=[], device="cpu")
+
+
 @pytest.mark.parametrize(
     ("requested", "expected"),
     [
@@ -18,27 +26,29 @@ from dextrah.training.video.viewport_args import enable_viewport_capture
     ],
 )
 def test_capture_enables_kit_before_launch_without_losing_other_visualizers(
-    requested, expected, capsys
+    requested, expected, capsys, sim_cfg
 ) -> None:
     args = Namespace(visualizer=requested, enable_cameras=False)
-    enable_viewport_capture(args)
+    enable_viewport_capture(args, sim_cfg)
     assert args.visualizer == expected
     assert args.enable_cameras
     assert ("overrides visualizer=none" in capsys.readouterr().out) == (
         requested in ("none", ["none"])
     )
-    enable_viewport_capture(args)
+    enable_viewport_capture(args, sim_cfg)
     assert args.visualizer == expected
 
 
-def test_explicit_none_from_isaaclab_parser_enables_kit_and_reports_override(capsys) -> None:
-    from isaaclab.app import AppLauncher
+def test_explicit_none_from_isaaclab_parser_enables_kit_and_reports_override(
+    capsys, sim_cfg
+) -> None:
+    from isaaclab.app import add_launcher_args
 
     parser = ArgumentParser()
-    AppLauncher.add_app_launcher_args(parser)
+    add_launcher_args(parser)
     args = parser.parse_args(["--visualizer=none"])
-    assert args.visualizer == []
-    enable_viewport_capture(args)
+    assert args.visualizer == ["none"]
+    enable_viewport_capture(args, sim_cfg)
     assert args.visualizer == "kit"
     assert "overrides visualizer=none" in capsys.readouterr().out
     assert args.enable_cameras
@@ -47,17 +57,18 @@ def test_explicit_none_from_isaaclab_parser_enables_kit_and_reports_override(cap
 @pytest.mark.parametrize(
     "requested,expected_headless", [(None, True), ("none", True), ("viser", True), ("kit", False)]
 )
-def test_capture_preserves_interactive_intent(requested, expected_headless, monkeypatch):
+def test_capture_preserves_interactive_intent(requested, expected_headless, monkeypatch, sim_cfg):
     monkeypatch.delenv("HEADLESS", raising=False)
-    args = Namespace(visualizer=requested, headless=False, enable_cameras=False)
-    enable_viewport_capture(args)
-    assert args.headless is expected_headless
+    args = Namespace(visualizer=requested, enable_cameras=False)
+    enable_viewport_capture(args, sim_cfg)
+    kit = next(cfg for cfg in sim_cfg.visualizer_cfgs if cfg.backend.visualizer_type == "kit")
+    assert kit.headless is expected_headless
 
 
 @pytest.mark.parametrize("distributed_flag", ["distributed", "multi_gpu"])
 @pytest.mark.parametrize("rank", ["1", "8"])
 def test_nonrecording_rank_preserves_original_render_requirements(
-    distributed_flag, rank, monkeypatch
+    distributed_flag, rank, monkeypatch, sim_cfg
 ):
     monkeypatch.setenv("RANK", rank)
     monkeypatch.setenv("LOCAL_RANK", "0")
@@ -65,8 +76,9 @@ def test_nonrecording_rank_preserves_original_render_requirements(
         visualizer=None, headless=True, enable_cameras=False, **{distributed_flag: True}
     )
     original = vars(args).copy()
-    enable_viewport_capture(args)
+    enable_viewport_capture(args, sim_cfg)
     assert vars(args) == original
+    assert sim_cfg.visualizer_cfgs == []
 
 
 @pytest.mark.parametrize("has_gui", [False, True])
@@ -108,12 +120,14 @@ def test_capture_translates_legacy_origins_without_replacing_visualizers(
 ) -> None:
     from types import SimpleNamespace
 
-    from isaaclab_visualizers.kit import KitVisualizerCfg
+    from isaaclab.visualizers import VisualizerCfg
+    from isaaclab_visualizers.kit import KitBackendCfg
+    from isaaclab_visualizers.viser import ViserBackendCfg
 
     from dextrah.training.video.viewport_recorder import configure_viewport_capture
 
-    kit = KitVisualizerCfg(headless=False, focal_length=35.0)
-    other = SimpleNamespace(visualizer_type="viser")
+    kit = VisualizerCfg(backend=KitBackendCfg(), headless=False, focal_length=35.0)
+    other = VisualizerCfg(backend=ViserBackendCfg())
     viewer = SimpleNamespace(
         resolution=(320, 240),
         eye=(1, 2, 3),
@@ -128,12 +142,12 @@ def test_capture_translates_legacy_origins_without_replacing_visualizers(
     configure_viewport_capture(cfg)
 
     assert cfg.sim.visualizer_cfgs == [other, kit]
-    assert kit.origin_type == expected_origin
-    assert kit.origin_track_path == expected_path
-    assert kit.origin_env_index == 3
+    assert kit.backend.origin_type == expected_origin
+    assert kit.backend.origin_track_path == expected_path
+    assert kit.backend.origin_env_index == 3
     assert kit.eye == viewer.eye
     assert kit.lookat == viewer.lookat
-    assert (kit.window_width, kit.window_height) == viewer.resolution
+    assert kit.window.size == viewer.resolution
     assert kit.headless is False
     assert kit.focal_length == 35.0
 
@@ -153,12 +167,13 @@ def test_capture_rejects_incomplete_asset_tracking(
 ) -> None:
     from types import SimpleNamespace
 
-    from isaaclab_visualizers.kit import KitVisualizerCfg
+    from isaaclab.visualizers import VisualizerCfg
+    from isaaclab_visualizers.kit import KitBackendCfg
 
     from dextrah.training.video.viewport_recorder import configure_viewport_capture
 
     cfg = SimpleNamespace(
-        sim=SimpleNamespace(visualizer_cfgs=KitVisualizerCfg()),
+        sim=SimpleNamespace(visualizer_cfgs=[VisualizerCfg(backend=KitBackendCfg())]),
         viewer=SimpleNamespace(
             resolution=(64, 64),
             eye=(1, 1, 1),
@@ -174,7 +189,7 @@ def test_capture_rejects_incomplete_asset_tracking(
 
 
 @pytest.mark.parametrize(
-    "cli,headless_env,headless_arg,expected",
+    "cli,headless_env,headless_config,expected",
     [
         ([], "0", False, True),
         (["--visualizer=none"], "0", False, True),
@@ -184,40 +199,38 @@ def test_capture_rejects_incomplete_asset_tracking(
     ],
 )
 def test_capture_uses_actual_launcher_headless_resolution(
-    cli, headless_env, headless_arg, expected, monkeypatch
+    cli, headless_env, headless_config, expected, monkeypatch, sim_cfg
 ):
-    from types import SimpleNamespace
-
-    import isaaclab.utils
-    import isaaclab_physx.app.kit_launcher
+    import isaaclab_isaacsim.app.kit_launcher
     from isaaclab.app import add_launcher_args, launch_simulation
-    from isaaclab_newton.physics import NewtonCfg
-    from isaaclab_physx.app import KitLauncher
+    from isaaclab.visualizers import VisualizerCfg
+    from isaaclab_isaacsim.app import KitLauncher
+    from isaaclab_visualizers.kit import KitBackendCfg
 
     class Resolved(Exception):
         pass
 
     def stop_after_camera_resolution(self, launcher_args):
+        assert self._headless is expected
+        assert self._enable_cameras
         raise Resolved
 
     monkeypatch.setenv("HEADLESS", headless_env)
     monkeypatch.delenv("LIVESTREAM", raising=False)
     monkeypatch.delenv("XR", raising=False)
-    monkeypatch.setattr(isaaclab.utils, "has_kit", lambda: False)
+    monkeypatch.setattr(isaaclab_isaacsim.app.kit_launcher, "has_kit", lambda: False)
     monkeypatch.setattr(
-        isaaclab_physx.app.kit_launcher, "_ensure_isaac_sim_available", lambda: None
+        isaaclab_isaacsim.app.kit_launcher, "_ensure_isaac_sim_available", lambda: None
     )
     # Viewport settings are resolved right after headless and camera settings.
     monkeypatch.setattr(KitLauncher, "_resolve_viewport_settings", stop_after_camera_resolution)
     parser = ArgumentParser()
     add_launcher_args(parser)
     args = parser.parse_args(cli)
-    args.headless = headless_arg
-    enable_viewport_capture(args)
-    cfg = SimpleNamespace(sim=SimpleNamespace(physics=NewtonCfg(), visualizer_cfgs=[]))
-    # The installed launcher normalizes the arguments and resolves headless into them.
+    sim_cfg.visualizer_cfgs = [VisualizerCfg(backend=KitBackendCfg(), headless=headless_config)]
+    enable_viewport_capture(args, sim_cfg)
+    # Exercise native selection and headless resolution without starting Kit.
     with pytest.raises(Resolved):
-        with launch_simulation(cfg, args):
+        with launch_simulation(sim_cfg, args):
             pass
-    assert args.headless is expected
     assert args.enable_cameras

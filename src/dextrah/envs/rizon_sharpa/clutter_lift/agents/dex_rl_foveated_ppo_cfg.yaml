@@ -1,0 +1,288 @@
+# Rizon-Sharpa foveated clutter lift, foveated PPO from the foveated image, on the task's ordered
+# Dict channels (rs_foveated_clutter_student,
+# src/dextrah/envs/rizon_sharpa/clutter_lift/obs_layouts.py). The env encodes the foveated image with
+# a frozen DINOv3 and tells which of the task's instructions an episode has. The policy holds
+# a frozen Cosmos encoding of every instruction and reads the image's tokens in the light of
+# the instruction's (dex-rl's VisionLanguageFusionBlock), beside its state channels. It acts
+# for the robot and the gaze: PPO trains the robot's action, and the gaze is cloned from the
+# env's teacher (dex-rl's foveated_ppo). The critic is the state teacher's, with the gaze
+# added. Schedule and PPO losses are the clutter state teacher's (dex_rl_ppo_cfg.yaml). The
+# policy decides four controls and one gaze move at
+# a time, from one look at the foveated image. A rollout of 24 controls is 6 decisions per env, and
+# a minibatch is the whole rollout (7488 decisions at 1248 envs): one gradient step per
+# epoch, accumulated over eight micro-batches of 936 to bound its memory. A run at another
+# env count states its own minibatch.
+algorithm: foveated_ppo
+rollout_horizon: 24
+buffer:
+  capacity_slots: ${num_envs}
+  batch_slots: ${num_envs}
+  learner_read: zero_copy
+  window_mode: default
+save_interval: 200
+save_best_after: 100
+save_best: true
+best_selector:
+  score: Info/in_success_region
+  group_by: Info/adr_num_increments
+  smoothing: 0.1
+  suffix: "adr{g}"
+# A deterministic evaluation of one episode length every 24 (600 updates: 50 over the run's
+# 30000) and once after the first, with a video of what three envs' policies see: the
+# foveated image as of the policy's last look, over the task's reward terms. Recording renders no
+# frame the policy did not.
+evaluation:
+  enabled: true
+  frequency_episodes: 24.0
+  duration_episodes: 1.0
+  early_episodes: [1.0]
+  video:
+    enabled: true
+    type: observations
+    num_timesteps_to_record: -1
+    upload_to_wandb: true
+    observations:
+      render_every_step: false
+      num_envs_to_record: 3
+      image_keys: [img_foveated]
+      reward_component_keys:
+      - object_to_goal_reward
+      - lift_reward
+      - hand_to_object_reward
+      - finger_curl_penalty
+clip_actions: 1.0
+action_dim: ???
+state_obs_dim: ???
+critic_obs_dim: ???
+# The flat channels that make up state_obs_dim: the vision tokens and the instruction go
+# through the fusion block.
+state_obs_keys:
+- joint_pos_noisy
+- arm_0_fk_pos_noisy
+- gaze_state
+- last_actions
+- fabric_q
+- nominal_delta_noisy
+# The channels the observation normalizer leaves as they are: the tokens are the encoder's
+# normalized output and the instruction is a binary code.
+obs_normalization_ignore_keys: [vision_tokens, instruction_code]
+policy:
+  requires_cameras: true
+  obs_specs:
+    vision_tokens: ???
+    instruction_code: ???
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    gaze_state: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+  graph:
+    # The instructions the env gives (one per noun of dextrah.assets.object_nouns), as
+    # Cosmos 3 Edge's token features, encoded once and cached. The env states the digest of
+    # the vocabulary its indices count, and the algorithm refuses a run whose list here
+    # differs.
+    instruction_tokens:
+      _include: dexrl:blocks/encoders/instruction_tokens.yaml
+      inputs: {code: instruction_code}
+      outputs: {tokens: language_tokens, padding: language_padding}
+      instructions_path: pkg:dextrah/envs/rizon_sharpa/clutter_lift/agents/grasp_instructions.json
+      width: 256
+    # 64 tokens of width 384 from the 128 x 128 foveated image, read with the instruction's tokens.
+    vision_fusion:
+      _include: dexrl:blocks/fusion/vision_language_fusion.yaml
+      inputs:
+        vision_tokens: vision_tokens
+        language_tokens: language_tokens
+        language_padding: language_padding
+      outputs: {embedding: vision_readout}
+      vision_dim: 384
+      num_tokens: 64
+    vision_encoder:
+      _include: dexrl:blocks/encoders/mlp.yaml
+      inputs: [vision_readout]
+      outputs: {embedding: vision_emb}
+      # The fusion's summary (256) and 4 channels of each of its 64 tokens.
+      input_dim: 512
+      hidden_dims: [128]
+      activation: gelu
+    concat_state:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: ${state_obs_keys}
+      outputs: [state_obs_flat]
+    concat_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [state_obs_flat, vision_emb]
+      outputs: [obs_concat]
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${eval:'${state_obs_dim} + 128'}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    concat_emb_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [emb, state_obs_flat, vision_emb]
+      outputs: [emb_with_obs]
+    action_head:
+      # The likelihood counts the robot's dims only; the trailing gaze dims are cloned, and
+      # only a decision's first control moves the gaze.
+      _include: dexrl:blocks/action_heads/motor_gaze_gaussian.yaml
+      gaze_action_dim: 2
+      action_chunk_size: 4
+      # Low enough for the gaze's scale to reach the teacher's.
+      log_std_bounds: [-11.0, 0.5]
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        loc: loc
+        scale: scale
+        action: action
+        mode: mode
+        log_prob: log_prob
+        entropy: entropy
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+    # Where the instructed object will be after each control: what the foveated image and the
+    # instruction must tell the policy before it can look at the object or reach for it.
+    object_position_head:
+      _include: dexrl:blocks/heads/mlp.yaml
+      inputs: {emb: emb_with_obs}
+      outputs: {prediction: pred_object_pos}
+      input_dim: ${eval:'512 + ${state_obs_dim} + 128'}
+      output_shape: "${chunk_shape:${policy.graph.action_head.action_chunk_size},3}"
+algo_cfg:
+  num_updates: 30000
+  amp: true
+  amp_dtype: bf16
+  gamma: 0.99
+  lam: 0.95
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.0001
+  clip_eps: 0.2
+  value_coef: 2.0
+  entropy_coef: 0.0002
+  minibatch_size: 7488
+  micro_batch_size: 936
+  num_epochs: 5
+  lr_scheduler:
+    type: dex_rl.utils.lr_scheduler.LinearLRScheduler
+    lr_min: 1.0e-6
+  max_grad_norm: 1.0
+  normalization:
+    obs: {enabled: true, clip: 5.0, ignore_keys: "${obs_normalization_ignore_keys}"}
+    reward: {enabled: true, mode: scalar, scale: 0.01}
+    value: {enabled: true, mode: running, clip: 5.0, update_from: values_and_returns}
+    advantage: {enabled: true, scope: rollout}
+  clip_value: true
+  bounds_loss_coef: 0.0
+  bound_loss_type: none
+  seq_length: 24
+  shuffle_data: true
+  # The gaze's mean is pulled onto the teacher's label and its scale onto this one.
+  gaze_bc: {weight: 20.0, scale: 1.0e-4}
+  # The task publishes the target's position as object_pos in its step info.
+  aux_specs:
+  - prediction_key: pred_object_pos
+    target_key: aux_object_pos
+    loss_type: l2
+    loss_coef: 50.0
+    normalize: true
+  # A bonus for object and hand states the run has not met, read from the critic's
+  # channels: the foveated image plays no part in what counts as new.
+  exploration:
+    type: dex_rl.algos.exploration.rnd.RND
+    weight: 1.0
+    obs_specs:
+      clutter_object_states: ???
+      object_goal: ???
+      hand2object: ???
+    output_key: rnd_emb
+    obs_clip: 5.0
+    reward_normalization: {enabled: true, mode: return_std, g_max: .inf, clip: null}
+    update_proportion: 1.0
+    predictor_update: every_epoch
+    optimizer: {type: torch.optim.Adam, lr: 1.0e-4}
+    target_graph:
+      concat:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [clutter_object_states, object_goal, hand2object]
+        outputs: [rnd_obs]
+      embed:
+        _include: dexrl:blocks/heads/mlp.yaml
+        inputs: {emb: rnd_obs}
+        outputs: {prediction: rnd_emb}
+        input_dim: ${exploration_obs_dim}
+        output_dim: 128
+        hidden_dims: [256]
+    predictor_graph:
+      concat:
+        _include: dexrl:blocks/fusion/concat.yaml
+        inputs: [clutter_object_states, object_goal, hand2object]
+        outputs: [rnd_obs]
+      embed:
+        _include: dexrl:blocks/heads/mlp.yaml
+        inputs: {emb: rnd_obs}
+        outputs: {prediction: rnd_emb}
+        input_dim: ${exploration_obs_dim}
+        output_dim: 128
+        hidden_dims: [256, 256]
+critic:
+  num_epochs: 5
+  minibatch_size: 7488
+  micro_batch_size: 936
+  optimizer:
+    type: torch.optim.Adam
+    lr: 5.0e-05
+  clip_value: true
+  normalize_input: true
+  shuffle_data: true
+  obs_specs:
+    critic_obs: ???
+  graph:
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: critic_obs, dones: _dones}
+      predict_inputs: {x: critic_obs}
+      outputs: {embedding: priv_emb}
+      input_dim: ${critic_obs_dim}
+      lstm_units: 2048
+      mlp_units: [1024, 512]
+      concat_input: true
+      concat_output: true
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: priv_emb}
+      outputs: {value: value}
+      input_dim: 512
+obs_groups:
+  obs:
+  - vision_tokens
+  - instruction_code
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - gaze_state
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  states:
+  - proprio
+  - measured_joint_torque
+  - clutter_object_states
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta
+  - gaze_state

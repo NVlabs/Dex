@@ -1262,6 +1262,9 @@ class CameraShmClient:
             A read that meets the writer mid-copy waits for it, up to that
             2 ms budget, rather than return None to a poll that may land
             mid-copy again on every tick.
+
+        Raises:
+            ValueError: the camera changed resolution after this reader was opened.
         """
         deadline = time.monotonic() + _CAM_READ_RETRY_BUDGET_S
         while True:
@@ -1271,10 +1274,20 @@ class CameraShmClient:
                 if number == self._last_number:
                     return None
                 stamp_ns = struct.unpack_from("<Q", self._buf, _CAM_TIMESTAMP_OFF)[0]
-                np.copyto(self._frame, self._pixels)
-                if struct.unpack_from("<Q", self._buf, _CAM_SEQ_OFF)[0] == seq:
-                    self._last_number = number
-                    return number, stamp_ns, self._frame
+                width, height = struct.unpack_from("<ii", self._buf, _CAM_COLOR_WIDTH_OFF)
+                if (height, width) != self._pixels.shape[:2]:
+                    if struct.unpack_from("<Q", self._buf, _CAM_SEQ_OFF)[0] == seq:
+                        expected_h, expected_w = self._pixels.shape[:2]
+                        raise ValueError(
+                            f"camera region {self.name!r} changed from {expected_w}x{expected_h} "
+                            f"to {width}x{height}; set the camera output size before restarting "
+                            "deployment"
+                        )
+                else:
+                    np.copyto(self._frame, self._pixels)
+                    if struct.unpack_from("<Q", self._buf, _CAM_SEQ_OFF)[0] == seq:
+                        self._last_number = number
+                        return number, stamp_ns, self._frame
             if time.monotonic() >= deadline:
                 return None
             time.sleep(_CAM_READ_RETRY_PAUSE_S)
@@ -1286,3 +1299,119 @@ class CameraShmClient:
             self._pixels = None
             self._buf.close()
             self._buf = None
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# StreamSharedMemory — the sim plant's streams outside robot-control's layouts
+# ══════════════════════════════════════════════════════════════════════════════
+
+# StreamSharedMemory, little-endian:
+#   uint64 seq:       0   (seqlock: odd while a write is in progress)
+#   uint64 stamp_ns:  8   (the writer's CLOCK_MONOTONIC stamp)
+#   uint64 number:    16  (writes so far; 0 before the first)
+#   payload:          24  (the value's bytes, C order)
+_STREAM_HEADER_SIZE = 24
+_STREAM_SEQ_OFF = 0
+_STREAM_STAMP_OFF = 8
+
+
+class StreamSharedMemory:
+    """One small array the sim plant and the robot process share, under a seqlock.
+
+    It carries what the two exchange beside robot-control's layouts (the joints' region and
+    the camera regions): a device stream that is no camera frame, which the plant writes and
+    the robot reads, and a command beside the joint targets, which the robot writes and the
+    plant reads. Each region has one writer. The plant creates and unlinks every region; the
+    robot process attaches.
+    """
+
+    def __init__(self, name: str, shape: tuple[int, ...], dtype: np.dtype, *, create: bool) -> None:
+        """Create ``/dev/shm/shm_{name}`` zeroed, or attach to it.
+
+        Args:
+            name: Region name.
+            shape: The value's shape.
+            dtype: The value's dtype.
+            create: Create and own the region (unlinked by ``close``), or attach to one.
+
+        Raises:
+            FileNotFoundError: Attaching, and no region of that name exists.
+            ValueError: Attaching, and the region is not the size of such a value.
+        """
+        self.name = name
+        self._path = f"/dev/shm/shm_{name}"
+        self._created = create
+        size = _STREAM_HEADER_SIZE + int(np.prod(shape)) * np.dtype(dtype).itemsize
+        flags = os.O_CREAT | os.O_RDWR if create else os.O_RDWR
+        fd = os.open(self._path, flags, 0o666)
+        try:
+            if create:
+                os.ftruncate(fd, size)
+            elif os.fstat(fd).st_size != size:
+                raise ValueError(
+                    f"stream region {self._path} is {os.fstat(fd).st_size} bytes; a "
+                    f"{np.dtype(dtype)} value of shape {shape} takes {size}"
+                )
+            self._buf = mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
+        finally:
+            os.close(fd)
+        if create:
+            self._buf[:] = b"\x00" * size
+        self._payload = np.ndarray(shape, dtype, buffer=self._buf, offset=_STREAM_HEADER_SIZE)
+
+    def write(self, value: np.ndarray, stamp_ns: int) -> None:
+        """Publish ``value`` with its CLOCK_MONOTONIC stamp in ns, as one seqlock generation.
+
+        Raises:
+            ValueError: ``value`` is not the region's shape and dtype.
+        """
+        if value.shape != self._payload.shape or value.dtype != self._payload.dtype:
+            raise ValueError(
+                f"stream region {self.name!r} holds a {self._payload.dtype} value of shape "
+                f"{self._payload.shape}; got {value.dtype} of shape {value.shape}"
+            )
+        seq = struct.unpack_from("<Q", self._buf, _STREAM_SEQ_OFF)[0]
+        struct.pack_into("<Q", self._buf, _STREAM_SEQ_OFF, (seq + 1) % (1 << 64))
+        np.copyto(self._payload, value)
+        number = struct.unpack_from("<QQ", self._buf, _STREAM_STAMP_OFF)[1]
+        struct.pack_into("<QQ", self._buf, _STREAM_STAMP_OFF, stamp_ns, number + 1)
+        struct.pack_into("<Q", self._buf, _STREAM_SEQ_OFF, (seq + 2) % (1 << 64))
+
+    def read(self) -> tuple[int, int, np.ndarray] | None:
+        """The newest write, read from one seqlock generation.
+
+        Returns:
+            ``(number, stamp_ns, value)``: the count of writes so far, the writer's stamp
+            and a copy of the value; None before the first write.
+
+        Raises:
+            RuntimeError: The writer held the seqlock past the retry budget: a write is a
+                few bytes, so the writer stopped inside one.
+        """
+        deadline = time.monotonic() + _CAM_READ_RETRY_BUDGET_S
+        while True:
+            seq = struct.unpack_from("<Q", self._buf, _STREAM_SEQ_OFF)[0]
+            if not seq & 1:
+                stamp_ns, number = struct.unpack_from("<QQ", self._buf, _STREAM_STAMP_OFF)
+                value = self._payload.copy()
+                if struct.unpack_from("<Q", self._buf, _STREAM_SEQ_OFF)[0] == seq:
+                    return None if number == 0 else (number, stamp_ns, value)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"stream region {self.name!r}: its writer held the seqlock for "
+                    f"{_CAM_READ_RETRY_BUDGET_S:g}s"
+                )
+            time.sleep(_CAM_READ_RETRY_PAUSE_S)
+
+    def close(self) -> None:
+        """Unmap the region, and unlink it if this side created it."""
+        if self._buf is not None:
+            # mmap.close raises BufferError while an array still exports the mapping
+            self._payload = None
+            self._buf.close()
+            self._buf = None
+        if self._created:
+            try:
+                os.unlink(self._path)
+            except FileNotFoundError:
+                pass

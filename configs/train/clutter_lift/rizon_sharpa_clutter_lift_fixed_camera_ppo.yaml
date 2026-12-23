@@ -1,0 +1,32 @@
+# Rizon4s-Sharpa language-conditioned lift from clutter from the fixed Basler camera's whole
+# 480x300 image, on the program path via dex_rl: PPO on the robot's action. It is the
+# foveated clutter lift (rizon_sharpa_clutter_lift_foveated_ppo.yaml) without a retina or a
+# gaze, its image encoded by a standard DINOv3 ViT-S+: 570 tokens a frame where the foveated
+# image gives 64, at 208 envs a GPU where the foveated recipe runs 1248: what a 48 GiB GPU
+# holds under PhysX with Isaac RTX. Newton with its Warp renderer holds the foveated
+# recipe's 1248 (`--num_envs=1248 algo_cfg.minibatch_size=7488 critic.minibatch_size=7488`,
+# under 40 GiB). The agent yaml carries every training value; the env defaults are the
+# task's. The env needs this package's `foveated` extra (its `transformers` pin) and a
+# Hugging Face login with access to the gated
+# facebook/dinov3-vits16plus-pretrain-lvd1689m; the policy needs dex-rl's `language` extra
+# and access to nvidia/Cosmos3-Edge.
+#
+# Local sanity run:
+#   python -m dextrah.training.launch --smoke --num_gpus 1 --recipe_yaml configs/train/clutter_lift/rizon_sharpa_clutter_lift_fixed_camera_ppo.yaml
+#
+# A run chooses its backend after `--` as the foveated recipe's header states:
+# `physics=newton_mjwarp renderer=newton_renderer` for Newton with its Warp renderer (the
+# default is PhysX with Isaac RTX), `env.dome_light_per_env=true` for a dome light per env.
+# A Newton run also states `env.sim.physics.collision_cfg.max_triangle_pairs=1000000`.
+assets:
+  distillation_textures: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/textures/distillation_textures
+  scene_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/scene_objects
+  visdex_objects: hf://datasets/nvidia/dex-assets@fd90da618d15ea2616a479e769b6102d497f3ced/objects/visdex_objects
+algorithm: ppo
+task: Dextrah-RizonSharpa-FixedCameraClutterLift-Program
+config_path: src/dextrah/envs/rizon_sharpa/clutter_lift/agents/dex_rl_fixed_camera_ppo_cfg.yaml
+num_envs: 208
+seed: 42
+wandb_project: ???
+experiment_name: rs_fixed_camera_clutter_lift_program_ppo
+hydra_args: {}

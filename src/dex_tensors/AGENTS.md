@@ -25,6 +25,21 @@ inert, so the process's subgraph wires exactly as the full training build; its c
 supplied by `pin()`. Cross-process edges are transport (ZMQ, SHM), and the computational sequence
 must match the single-process behavior.
 
+### A stand-in serves a deployable chain in training
+
+`engine.stand_in(serves=..., shape=..., dtype=...)` is the one exception to "the same nodes run in
+training and deployment". The scope's nodes form a chain and name one stateless `substitute()`
+output. A training build registers them unconstructed, with their wiring, and resolves the
+substitute as the served output made before the scope, checked against the scope's per-env shape and
+dtype; a raw `buffer()` read of the substitute is the served buffer, and its `pin()`, `touch()` and
+`unpin()` invalidate the served output's readers. A deploy build constructs the scope's members as
+any build does, and the served node is never a member. `Graph.reads` keeps the wiring as written
+(the deployment view); `Graph.stand_ins()` lists the scopes. The engine checks structural constraints
+(one substitution, per-env shape and dtype, a stateless substitute, no nesting), not agreement
+between the substitute's value and the served output. Whoever opens a scope must supply a parity
+test comparing the two on the same inputs with a stated tolerance. The rule is the scope, its one
+substitution, its schema and that introspection, and nothing more.
+
 ### The engine stays generic
 
 The root `AGENTS.md` design rule, word for word (`tests/test_design_rules.py`):

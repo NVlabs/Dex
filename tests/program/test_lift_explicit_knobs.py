@@ -31,6 +31,9 @@ from dextrah.envs.kuka_allegro.lift.program_env_cfg import (
     DextrahKukaAllegroLiftPoseProgramEnvCfg,
     DextrahKukaAllegroLiftProgramEnvCfg,
 )
+from dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg import (
+    DextrahRizonSharpaClutterLiftProgramEnvCfg,
+)
 from dextrah.envs.rizon_sharpa.cspace_reposing.program_env_cfg import (
     DextrahRizonSharpaCspaceReposingProgramEnvCfg,
 )
@@ -38,7 +41,6 @@ from dextrah.envs.rizon_sharpa.insertion.insertion_base import (
     RizonSharpaInsertionProgramEnvCfg,
 )
 from dextrah.envs.rizon_sharpa.lift.program_env_cfg import (
-    DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg,
     DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg,
     DextrahRizonSharpaLiftDistillProgramEnvCfg,
     DextrahRizonSharpaLiftProgramEnvCfg,
@@ -68,7 +70,6 @@ LIFT_CFGS = (
     DextrahKukaAllegroLiftDistillDepthProgramEnvCfg,
     DextrahRizonSharpaLiftProgramEnvCfg,
     DextrahRizonSharpaLiftDistillProgramEnvCfg,
-    DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg,
     DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg,
     DextrahDroidLiftProgramEnvCfg,
     DextrahDroidLiftDistillProgramEnvCfg,
@@ -77,11 +78,14 @@ LIFT_CFGS = (
 # the RS FMB teachers (test_task_insertion.py) and the post-training insertion teachers
 # (test_rs_insertion_specs.py).
 # The reposing roots hold each robot's reposing variants, pinned in test_task_reposing.py.
+# The clutter root holds the clutter lift and its foveated task, whose scene is a clutter of
+# catalog objects with no single-object spawn knobs, pinned in test_task_clutter_lift.py.
 NON_LIFT_CFG_ROOTS = (
     DextrahKukaAllegroCspaceFMBProgramEnvCfg,
     RizonSharpaInsertionProgramEnvCfg,
     DextrahKukaAllegroCspaceReposingProgramEnvCfg,
     DextrahRizonSharpaCspaceReposingProgramEnvCfg,
+    DextrahRizonSharpaClutterLiftProgramEnvCfg,
 )
 
 

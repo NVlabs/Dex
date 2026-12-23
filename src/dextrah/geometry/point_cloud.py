@@ -14,7 +14,6 @@ import logging
 
 import isaaclab.sim as sim_utils
 import numpy as np
-import omni.usd
 import torch
 import trimesh
 from pxr import UsdGeom
@@ -65,7 +64,7 @@ def sample_object_point_cloud(
 
     points = torch.zeros((num_envs, num_points, 3), dtype=torch.float32, device=device)
     xform_cache = UsdGeom.XformCache()
-    stage = omni.usd.get_context().get_stage()
+    stage = sim_utils.get_current_stage()
 
     for i in range(num_envs):
         obj_path = prim_path.replace(".*", str(i))

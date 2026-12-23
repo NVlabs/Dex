@@ -1,7 +1,7 @@
 """CPU checks for sampled-value transport, ordering and SDK compatibility failures."""
 
+import os
 import sys
-from contextlib import nullcontext
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,88 +11,115 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux
 from dextrah.ovrtx import scene_updates
 from dextrah.ovrtx.scene_updates import OVRTXSceneUpdates
 
-
-class FakePaths:
-    def __init__(self):
-        self.tokens = {}
-        self.live = set()
-
-    def intern_token(self, path):
-        if not path:
-            raise ValueError("Token string must be non-empty")
-        return self.tokens.setdefault(path, len(self.tokens) + 1)
-
-    def create_path_list_from_strings(self, paths):
-        handle = tuple(paths)
-        self.live.add(handle)
-        return handle
-
-    def destroy_path_list(self, handle):
-        self.live.remove(handle)
+NONE, TOKEN_STRING, XFORM_MAT4x4 = 20, 23, 30
+PRIM_TYPE = 7
 
 
 class FakeStage:
-    def __init__(self):
-        self.writes = []
+    """The unattached stage the adapter's path dictionary belongs to."""
 
-    def query_from_path_list(self, handle):
-        return nullcontext(handle)
+    def __init__(self, name: str, released: list[str]):
+        self.name = name
+        self._released = released
 
-    def write_attribute(self, query, name, **kwargs):
-        self.writes.append((query, name, kwargs))
-        return SimpleNamespace(wait=lambda: None)
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self._released.append("stage")
+
+
+class FakePaths:
+    """A path dictionary whose tokens are handles, with the empty string as token 0."""
+
+    def __init__(self, stage: FakeStage):
+        self.stage = stage
+        self.tokens = {"": 0}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.stage._released.append("paths")
+
+    def intern_token(self, text: str) -> SimpleNamespace:
+        return SimpleNamespace(raw_id=self.tokens.setdefault(text, len(self.tokens)))
 
 
 @pytest.fixture
-def writer(monkeypatch):
+def sdk(monkeypatch):
+    """The pinned SDK surface the adapter reaches, with the resources it releases in order."""
+    released = []
     monkeypatch.setattr(
         scene_updates,
         "version",
-        {"ovrtx": "0.5.0.377615", "ovstage": "0.2.0.377349"}.__getitem__,
+        {"ovrtx": "0.7.0.1794596436", "ovstage": "0.4.0.1794520352"}.__getitem__,
+    )
+    monkeypatch.setitem(sys.modules, "ovstage", SimpleNamespace(PathDictionary=FakePaths))
+    monkeypatch.setitem(
+        sys.modules,
+        "isaaclab_ov.stage",
+        SimpleNamespace(create_ovstage=lambda name: FakeStage(name, released)),
     )
     monkeypatch.setitem(
         sys.modules,
-        "ovstage",
+        "ovrtx",
         SimpleNamespace(
-            AttributeSemantic=SimpleNamespace(NONE=0, ASSET_PATH_ID=1, TOKEN_ID=2, MATRIX=10),
+            Semantic=SimpleNamespace(
+                NONE=NONE, TOKEN_STRING=TOKEN_STRING, XFORM_MAT4x4=XFORM_MAT4x4
+            ),
+            FilterKind=SimpleNamespace(PRIM_TYPE=PRIM_TYPE),
         ),
     )
-    renderer = SimpleNamespace(
-        backend=SimpleNamespace(renderer=object(), stage=FakeStage(), paths=FakePaths()),
-        _current_ordinal=7,
-        _use_ovstage=True,
+    return released
+
+
+def _renderer(writes: list[dict]) -> SimpleNamespace:
+    native = SimpleNamespace(write_attribute=lambda **kwargs: writes.append(kwargs))
+    return SimpleNamespace(
+        backend=SimpleNamespace(renderer=native, cfg=SimpleNamespace(use_ovstage=False)),
         _initialized_scene=True,
-        _render_product_paths=["/Render/Camera"],
     )
-    adapter = OVRTXSceneUpdates(renderer)
-    assert not renderer.backend.stage.writes
-    return adapter, renderer
 
 
-def test_asset_tokens_and_partial_row_order(writer):
-    adapter, renderer = writer
+@pytest.fixture
+def writer(sdk):
+    writes = []
+    adapter = OVRTXSceneUpdates(_renderer(writes))
+    assert not writes
+    return adapter, writes
+
+
+def test_asset_token_pairs_and_partial_row_order(writer):
+    adapter, writes = writer
     stage = Usd.Stage.CreateInMemory()
-    for env_id, value in ((2, "/textures/blue.png"), (0, Sdf.AssetPath(""))):
+    for env_id, value in (
+        (2, Sdf.AssetPath("/textures/blue.png")),
+        (0, Sdf.AssetPath("")),
+        (1, "textures/relative.png"),
+    ):
         prim = stage.DefinePrim(f"/World/envs/env_{env_id}/Shader", "Shader")
-        attr = prim.CreateAttribute("inputs:diffuse_texture", Sdf.ValueTypeNames.Asset)
-        adapter.record(attr, value)
+        attribute = prim.CreateAttribute("inputs:diffuse_texture", Sdf.ValueTypeNames.Asset)
+        adapter.record(attribute, value)
     adapter.flush()
-    paths, name, kwargs = renderer.backend.stage.writes[0]
-    assert paths == ("/World/envs/env_2/Shader", "/World/envs/env_0/Shader")
-    assert name == "inputs:diffuse_texture"
-    assert kwargs["tensors"].dtype == np.uint64
-    token = renderer.backend.paths.tokens["/textures/blue.png"]
-    np.testing.assert_array_equal(kwargs["tensors"], [[token, token], [0, 0]])
-    assert kwargs["ordinal"] == 7 and not kwargs["is_array"]
-    assert kwargs["semantic"] == 1  # OVStage requires the asset column role.
-    assert renderer._current_ordinal == 7  # IsaacLab, not the adapter, owns the commit.
-    assert not renderer.backend.paths.live
+    (asset,) = writes
+    assert asset["prim_paths"] == [f"/World/envs/env_{env_id}/Shader" for env_id in (2, 0, 1)]
+    assert asset["attribute_name"] == "inputs:diffuse_texture"
+    # The renderer recognises the asset column by its layout and has no semantic for it.
+    assert asset["semantic"] == NONE
+    assert asset["tensor"].dtype == np.uint64
+    tokens = adapter._paths.tokens
+    absolute = tokens["/textures/blue.png"]
+    # A relative path is authored as sampled and resolved against the working directory.
+    relative = (tokens["textures/relative.png"], tokens[os.path.abspath("textures/relative.png")])
+    assert relative[0] != relative[1]
+    np.testing.assert_array_equal(asset["tensor"], [[absolute, absolute], [0, 0], relative])
     adapter.flush()
-    assert len(renderer.backend.stage.writes) == 1
+    assert len(writes) == 1  # No native writes on unchanged frames.
 
 
 def test_last_sample_wins_and_light_transform_is_local(writer):
-    adapter, renderer = writer
+    adapter, writes = writer
     stage = Usd.Stage.CreateInMemory()
     parent = UsdGeom.Xform.Define(stage, "/World/env_1")
     parent.AddTranslateOp().Set(Gf.Vec3d(10, 0, 0))
@@ -104,25 +131,13 @@ def test_last_sample_wins_and_light_transform_is_local(writer):
     adapter.record(intensity, 1.0)
     adapter.record(intensity, 9.0)
     adapter.flush()
-    assert renderer.backend.stage.writes[0][2]["tensors"].tolist() == [9.0]
-    matrix = renderer.backend.stage.writes[1][2]["tensors"][0]
-    np.testing.assert_array_equal(matrix[3, :3], [1, 2, 3])
-
-
-def test_releases_query_on_sdk_failure(writer):
-    adapter, renderer = writer
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("native type mismatch")
-
-    renderer.backend.stage.write_attribute = fail
-    with pytest.raises(RuntimeError, match="native type mismatch"):
-        adapter._write(("/World/Shader",), "inputs:roughness", np.array([1.0]), 7, 0)
-    assert not renderer.backend.paths.live
+    numeric, matrix = writes
+    assert numeric["tensor"].tolist() == [9.0]
+    np.testing.assert_array_equal(matrix["tensor"][0, 3, :3], [1, 2, 3])
 
 
 def test_light_transforms_use_one_write_in_partial_reset_order(writer):
-    adapter, renderer = writer
+    adapter, writes = writer
     stage = Usd.Stage.CreateInMemory()
     for env_id in (2, 0):
         parent = UsdGeom.Xform.Define(stage, f"/World/env_{env_id}")
@@ -134,134 +149,68 @@ def test_light_transforms_use_one_write_in_partial_reset_order(writer):
         translate.Set(Gf.Vec3d(env_id, 2, 4))
         adapter.record(translate.GetAttr(), translate.Get())
     adapter.flush()
-    assert len(renderer.backend.stage.writes) == 1
-    paths, name, kwargs = renderer.backend.stage.writes[0]
-    assert paths == ("/World/env_2/Light", "/World/env_0/Light")
-    assert name == "omni:xform" and kwargs["semantic"] == 10
-    assert kwargs["ordinal"] == 7
-    assert kwargs["tensors"].dtype == np.float64
-    np.testing.assert_array_equal(kwargs["tensors"][:, 3, :3], [[2, 2, 4], [0, 2, 4]])
-    assert not renderer.backend.paths.live
+    (matrix,) = writes
+    assert matrix["prim_paths"] == ["/World/env_2/Light", "/World/env_0/Light"]
+    assert matrix["attribute_name"] == "omni:xform" and matrix["semantic"] == XFORM_MAT4x4
+    assert matrix["tensor"].dtype == np.float64
+    np.testing.assert_array_equal(matrix["tensor"][:, 3, :3], [[2, 2, 4], [0, 2, 4]])
     adapter.flush()
-    assert len(renderer.backend.stage.writes) == 1
+    assert len(writes) == 1
 
 
-def test_texture_resets_publish_without_changing_loading_policy(writer):
-    adapter, renderer = writer
+def test_numeric_and_visibility_writes(writer):
+    adapter, writes = writer
     stage = Usd.Stage.CreateInMemory()
-    shader = stage.DefinePrim("/World/Shader", "Shader")
-    attribute = shader.CreateAttribute("inputs:diffuse_texture", Sdf.ValueTypeNames.Asset)
-    for ordinal in (7, 8, 10):
-        renderer._current_ordinal = ordinal
-        adapter.record(attribute, Sdf.AssetPath("/textures/new.png"))
-        adapter.flush()
-        paths, name, kwargs = renderer.backend.stage.writes[-1]
-        assert paths == ("/World/Shader",) and name == "inputs:diffuse_texture"
-        assert kwargs["ordinal"] == ordinal
-        count = len(renderer.backend.stage.writes)
-        adapter.record(attribute, Sdf.AssetPath("/textures/other.png"))
-        adapter.flush()
-        assert len(renderer.backend.stage.writes) == count + 1
-        count = len(renderer.backend.stage.writes)
-        adapter.flush()
-        assert len(renderer.backend.stage.writes) == count
-    assert all(name == "inputs:diffuse_texture" for _, name, _ in renderer.backend.stage.writes)
-    assert not renderer.backend.paths.live
-
-
-@pytest.mark.parametrize(
-    "renderer",
-    [
-        SimpleNamespace(),
-        SimpleNamespace(
-            _use_ovstage=False,
-            _stage=None,
-            _stage_paths=None,
-            _current_ordinal=0,
-            _initialized_scene=False,
-        ),
-    ],
-)
-def test_rejects_incompatible_renderer(renderer):
-    with pytest.raises(RuntimeError, match="pinned IsaacLab|initialized renderer"):
-        OVRTXSceneUpdates(renderer)
-
-
-def test_rejects_unqualified_sdk_version(writer, monkeypatch):
-    _, renderer = writer
-    monkeypatch.setattr(scene_updates, "version", lambda package: "0.2.0")
-    with pytest.raises(RuntimeError, match="Install the pinned IsaacLab"):
-        OVRTXSceneUpdates(renderer)
-
-
-@pytest.fixture
-def renderer_owned_writer(writer, monkeypatch):
-    # Reuse only the pinned package mocks. The default renderer deliberately has
-    # no external stage, path dictionary, or ordinal.
-    paths = FakePaths()
-    closed = []
-    paths.destroy = lambda: closed.append(True)
-    monkeypatch.setattr(sys.modules["ovstage"], "PathDictionary", lambda: paths, raising=False)
-    monkeypatch.setitem(
-        sys.modules,
-        "ovrtx",
-        SimpleNamespace(Semantic=SimpleNamespace(NONE=20, TOKEN_ID=22, XFORM_MAT4x4=30)),
-    )
-    writes = []
-    native = SimpleNamespace(write_attribute=lambda **kw: writes.append(kw))
-    renderer = SimpleNamespace(
-        backend=SimpleNamespace(renderer=native),
-        _use_ovstage=False,
-        _initialized_scene=True,
-        _render_product_paths=["/Render/Camera"],
-    )
-    return OVRTXSceneUpdates(renderer), paths, writes, closed
-
-
-def test_renderer_owned_texture_reset_preserves_loading_policy(renderer_owned_writer):
-    adapter, paths, writes, _ = renderer_owned_writer
-    stage = Usd.Stage.CreateInMemory()
-    for env_id, path in ((2, "/textures/new.png"), (0, "")):
-        prim = stage.DefinePrim(f"/World/env_{env_id}/Shader", "Shader")
-        attribute = prim.CreateAttribute("inputs:diffuse_texture", Sdf.ValueTypeNames.Asset)
-        adapter.record(attribute, Sdf.AssetPath(path))
-    adapter.flush()
-    (asset,) = writes
-    assert asset["prim_paths"] == ["/World/env_2/Shader", "/World/env_0/Shader"]
-    assert asset["attribute_name"] == "inputs:diffuse_texture"
-    assert asset["semantic"] == 20
-    token = paths.tokens["/textures/new.png"]
-    np.testing.assert_array_equal(asset["tensor"], [[token, token], [0, 0]])
-    assert asset["tensor"].dtype == np.uint64
-    adapter.flush()
-    assert len(writes) == 1  # No native writes on unchanged frames.
-
-
-def test_renderer_owned_light_transform_numeric_and_visibility(renderer_owned_writer):
-    adapter, paths, writes, _ = renderer_owned_writer
-    stage = Usd.Stage.CreateInMemory()
-    parent = UsdGeom.Xform.Define(stage, "/World/env_0")
-    parent.AddTranslateOp().Set(Gf.Vec3d(100, 0, 0))
     light = UsdLux.SphereLight.Define(stage, "/World/env_0/Light")
-    translate = UsdGeom.Xformable(light).AddTranslateOp()
-    translate.Set(Gf.Vec3d(1, 2, 3))
-    adapter.record(translate.GetAttr(), translate.Get())
     adapter.record(light.GetIntensityAttr(), 250.0)
     visibility = light.GetPrim().CreateAttribute("visibility", Sdf.ValueTypeNames.Token)
-    adapter.record(visibility, "invisible")
+    adapter.record(visibility, UsdGeom.Tokens.invisible)
     adapter.flush()
-    numeric, token, matrix = writes
-    assert numeric["attribute_name"] == "inputs:intensity" and numeric["semantic"] == 20
+    numeric, token = writes
+    assert numeric["attribute_name"] == "inputs:intensity" and numeric["semantic"] == NONE
     assert numeric["tensor"].dtype == np.float32
     assert numeric["tensor"].tolist() == [250.0]
-    assert token["semantic"] == 22
-    assert token["tensor"].tolist() == [paths.tokens["invisible"]]
-    assert matrix["attribute_name"] == "omni:xform" and matrix["semantic"] == 30
-    np.testing.assert_array_equal(matrix["tensor"][0, 3, :3], [1, 2, 3])
+    # The renderer takes a token as its string, so no token ID is interned for it.
+    assert token["semantic"] == TOKEN_STRING and token["tensor"] == ["invisible"]
+    assert adapter._paths.tokens == {"": 0}
 
 
-def test_renderer_owned_write_failure_retains_pending_updates(renderer_owned_writer):
-    adapter, _, writes, _ = renderer_owned_writer
+def test_render_product_setting_reaches_every_render_product(writer):
+    adapter, writes = writer
+    queries = []
+    products = {"/Render/Camera_0": {}, "/Render/Camera_1": {}}
+
+    def query_prims(require_all: list[tuple[int, str]]) -> dict[str, dict]:
+        queries.append(require_all)
+        return products
+
+    adapter._renderer.backend.renderer.query_prims = query_prims
+    adapter.set_render_product_setting("omni:rtx:post:tonemap:filmIso", 400.0)
+    assert queries == [[(PRIM_TYPE, "RenderProduct")]]
+    (write,) = writes
+    assert write["prim_paths"] == ["/Render/Camera_0", "/Render/Camera_1"]
+    assert write["attribute_name"] == "omni:rtx:post:tonemap:filmIso"
+    assert write["semantic"] == NONE
+    assert write["tensor"].dtype == np.float32 and write["tensor"].tolist() == [400.0, 400.0]
+
+    products.clear()
+    with pytest.raises(RuntimeError, match="no render product"):
+        adapter.set_render_product_setting("omni:rtx:post:tonemap:filmIso", 400.0)
+    assert len(writes) == 1
+
+
+def test_unsupported_usd_type_is_refused(writer):
+    adapter, writes = writer
+    stage = Usd.Stage.CreateInMemory()
+    prim = stage.DefinePrim("/World/Shader", "Shader")
+    adapter.record(prim.CreateAttribute("inputs:count", Sdf.ValueTypeNames.Int), 3)
+    with pytest.raises(TypeError, match="'inputs:count' with USD type 'int'"):
+        adapter.flush()
+    assert not writes
+
+
+def test_write_failure_retains_pending_updates(writer):
+    adapter, writes = writer
     stage = Usd.Stage.CreateInMemory()
     light = UsdLux.SphereLight.Define(stage, "/World/Light")
     adapter.record(light.GetIntensityAttr(), 250.0)
@@ -280,9 +229,61 @@ def test_renderer_owned_write_failure_retains_pending_updates(renderer_owned_wri
     assert not adapter._pending and len(writes) == 1
 
 
-def test_closes_only_its_own_dictionary(renderer_owned_writer, writer):
-    adapter, _, _, closed = renderer_owned_writer
+@pytest.mark.parametrize(
+    ("renderer", "message"),
+    [
+        (SimpleNamespace(), "pinned IsaacLab renderer interface"),
+        (
+            SimpleNamespace(backend=object(), _initialized_scene=False),
+            "initialized renderer scene",
+        ),
+        (
+            SimpleNamespace(backend=SimpleNamespace(renderer=object()), _initialized_scene=True),
+            "pinned IsaacLab backend interface",
+        ),
+        (
+            SimpleNamespace(
+                backend=SimpleNamespace(cfg=SimpleNamespace(use_ovstage=False)),
+                _initialized_scene=True,
+            ),
+            "pinned IsaacLab backend interface",
+        ),
+        # An attached stage is refused even though its backend is complete.
+        (
+            SimpleNamespace(
+                backend=SimpleNamespace(renderer=object(), cfg=SimpleNamespace(use_ovstage=True)),
+                _initialized_scene=True,
+            ),
+            "not to an attached ovstage. Unset ISAAC_LAB_OVRTX_USE_OVSTAGE",
+        ),
+    ],
+)
+def test_rejects_incompatible_renderer(sdk, renderer, message):
+    with pytest.raises(RuntimeError, match=message):
+        OVRTXSceneUpdates(renderer)
+    assert not sdk  # Refused before any native resource is acquired.
+
+
+@pytest.mark.parametrize("package", ["ovrtx", "ovstage"])
+def test_rejects_unqualified_sdk_version(sdk, monkeypatch, package):
+    qualified = {"ovrtx": "0.7.0.1794596436", "ovstage": "0.4.0.1794520352"}
+    monkeypatch.setattr(scene_updates, "version", {**qualified, package: "0.2.0"}.__getitem__)
+    with pytest.raises(RuntimeError, match=f"requires {package}==.*found 0.2.0"):
+        OVRTXSceneUpdates(_renderer([]))
+
+
+def test_close_releases_the_dictionary_before_its_stage(writer, sdk):
+    adapter, _ = writer
+    assert adapter._paths.stage.name == "dextrah.ovrtx.tokens"
+    assert not sdk
     adapter.close()
-    assert closed == [True]
-    # The external stage's dictionary belongs to IsaacLab, not our adapter.
-    writer[0].close()
+    assert sdk == ["paths", "stage"]
+
+
+def test_installed_backend_cfg_declares_the_scene_mode_the_adapter_reads():
+    pytest.importorskip("isaaclab_ov")
+    from dataclasses import fields
+
+    from isaaclab_ov.renderers.ovrtx_renderer_cfg import OVRTXBackendCfg
+
+    assert "use_ovstage" in {field.name for field in fields(OVRTXBackendCfg)}

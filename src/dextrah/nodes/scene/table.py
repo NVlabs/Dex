@@ -205,10 +205,10 @@ class TableSourceNode(IdempotentPrivilegedNode):
         consumers (the catalog fixture's table-relative placement) rely on:
         verify it against the authored prototype's collision Cube
         (size x scale / 2) so the asset and the constant cannot drift."""
-        import omni.usd
+        import isaaclab.sim as sim_utils
         from pxr import Usd, UsdGeom, UsdPhysics
 
-        stage = omni.usd.get_context().get_stage()
+        stage = sim_utils.get_current_stage()
         root = stage.GetPrimAtPath(spawn_path)
         found = []
         for prim in Usd.PrimRange(root):

@@ -23,6 +23,7 @@ from dextrah.tasks.nodes.rewards import (
 from dextrah.tasks.nodes.scalar import BoolAndNodeCfg
 from dextrah.tasks.nodes.success import (
     InSuccessRegionNodeCfg,
+    NonFiniteStateNodeCfg,
     ObjectStateNodeCfg,
     OutOfBoundsNodeCfg,
     SuccessTruncatedNodeCfg,
@@ -172,6 +173,40 @@ class TestTerminations:
         assert torch.equal(agg.terminated, torch.tensor([True, False, False, False]))
         assert torch.equal(agg.truncated, torch.tensor([False, True, True, False]))
 
+    def test_non_finite_state_flags_each_kind_in_any_input(self):
+        with build("g"):
+            joints = external("joints", shape=(N, 3))
+            pose = external("pose", shape=(N, 2, 2))
+            node = NonFiniteStateNodeCfg().make(states=[joints, pose])
+        q = torch.zeros(N, 3)
+        q[1, 2] = float("nan")
+        x = torch.zeros(N, 2, 2)
+        x[2, 1, 0] = float("inf")
+        x[3, 0, 1] = float("-inf")
+        joints.set(q)
+        pose.set(x)
+        assert torch.equal(node.non_finite, torch.tensor([False, True, True, True]))
+
+    def test_non_finite_world_terminates_where_bounds_cannot_see_it(self):
+        """A NaN position passes every bounds comparison, so only the non-finite flag ends it."""
+        with build("g"):
+            pos = external("pos", shape=(N, 3))
+            timeout = external("timeout", shape=(N,), dtype=torch.bool)
+            oob = OutOfBoundsNodeCfg(x_min=-1.0, x_max=1.0, y_min=-1.0, y_max=1.0, z_min=0.1).make(
+                object_pos=pos
+            )
+            lost = NonFiniteStateNodeCfg().make(states=[pos])
+            agg = TerminationAggregatorNodeCfg(truncate_on_success=False).make(
+                out_of_bounds=oob.out_of_bounds, episode_timeout=timeout, non_finite=lost.non_finite
+            )
+        p = torch.tensor([[0.0, 0.0, 0.5], [0.0, 0.0, 0.5], [2.0, 0.0, 0.5], [0.0, 0.0, 0.5]])
+        p[1] = float("nan")
+        pos.set(p)
+        timeout.set(torch.zeros(N, dtype=torch.bool))
+        assert not oob.out_of_bounds[1]
+        assert torch.equal(agg.terminated, torch.tensor([False, True, True, False]))
+        assert not agg.truncated.any()
+
 
 class TestRewards:
     def test_exp_reward_plain_and_reduced(self):
@@ -216,6 +251,19 @@ class TestRewards:
         b.set(torch.full((N,), 2.0))
         c.set(torch.full((N,), 0.5))
         assert torch.allclose(agg.total_reward, torch.full((N,), 2.5))
+
+    def test_aggregator_pays_nothing_for_a_non_finite_world(self):
+        with build("g"):
+            a = external("a", shape=(N,))
+            c = external("c", shape=(N,))
+            lost = external("lost", shape=(N,), dtype=torch.bool)
+            agg = RewardAggregatorNodeCfg().make(terms=[a], penalties=[c], non_finite=lost)
+        term = torch.tensor([1.0, float("nan"), 3.0, 4.0])
+        penalty = torch.tensor([0.5, 0.5, float("inf"), 0.5])
+        a.set(term)
+        c.set(penalty)
+        lost.set(torch.tensor([False, True, True, False]))
+        assert torch.equal(agg.total_reward, torch.tensor([0.5, 0.0, 0.0, 3.5]))
 
     def test_true_objective_branches(self):
         with build("g"):

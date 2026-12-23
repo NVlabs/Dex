@@ -2,9 +2,10 @@
 
 ``main`` builds the run's task with the plan's ``sim`` process as its deploy build and serves
 the program robot host (``host.py``, paced by ``robot_loop.py``) over the episodic robot
-region, one camera region per camera stream and the TacMap ZMQ stream — the plant side of
-``DEPLOYMENT.md``'s protocol contracts for any program task. Every value comes from the plan,
-the checkpoint sidecar or the run's ``env_hydra_args.txt``.
+region, one camera region per camera stream, the TacMap ZMQ stream and one stream region
+per other device stream — the plant side of ``DEPLOYMENT.md``'s protocol contracts for any
+program task. Every value comes from the plan, the checkpoint sidecar or the run's
+``env_hydra_args.txt``.
 
 Three layers, so the CPU suite reaches every refusal without Kit:
 
@@ -13,7 +14,12 @@ Three layers, so the CPU suite reaches every refusal without Kit:
 - ``plant_setup`` (Kit-free) resolves the plant's cfg through ``program_scaffold`` — the
   run's tokens, one physics step per env step and the sidecar's ADR level with advancement
   off — and the seeds.
-- ``build_plant`` (Kit) builds the env and the regions; ``ProgramSimPlant`` steps it.
+- ``build_plant`` (the simulator) builds the env and the regions; ``ProgramSimPlant`` steps it.
+
+``main`` boots the runtime the run's cfg needs, as training does (``SimulationRuntime``): Kit
+for PhysX or Isaac RTX, started in a process the worker re-execs into before the task's
+imports, and none for a Kit-free run (Newton with the OVRTX or the Warp renderer), which OVRTX
+cannot share a process with.
 
 Operator views (never robot-facing): ``--gui`` opens the Kit viewport on the plant;
 ``--truth_port`` publishes the object's pose for the Viser observer (``TruthStream``). Closing the ``--gui`` window ends the run.
@@ -51,16 +57,22 @@ from dex_tensors.engine import pin, touch
 
 from dextrah.deployment.checkpoint_metadata import plan_declaration_digest, sidecar_adr_increments
 from dextrah.deployment.program.episodes import EpisodeSuccessCounter, success_key
-from dextrah.deployment.program.ports import input_specs, is_sourced
+from dextrah.deployment.program.ports import PortSpec, input_specs, is_sourced
 from dextrah.deployment.program.scaffold import (
     check_plan_nominals,
     check_plan_tactile,
     program_scaffold,
 )
-from dextrah.deployment.program.schema import REEXPORT, load_plan, verify_plan_digest
+from dextrah.deployment.program.schema import (
+    REEXPORT,
+    load_plan,
+    verify_commanded_inputs,
+    verify_plan_digest,
+)
 from dextrah.deployment.sim_shm import (
     SimCameraSharedMemory,
     SimRobotSharedMemory,
+    StreamSharedMemory,
     robot_type_for_profile,
 )
 from dextrah.program.contract import (
@@ -72,12 +84,12 @@ from dextrah.program.contract import (
     camera_stream,
 )
 from dextrah.program.deploy import deploy_build_for
+from dextrah.training.simulation_runtime import SimulationRuntime
 from dextrah.training.teacher_adr import check_replay_adr_pin, replay_adr_pin
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from dextrah.deployment.program.ports import PortSpec
     from dextrah.envs.program_env_cfg import ProgramEnvCfg
     from dextrah.robots.base import RobotProfile
     from dextrah.sensors.tactile import TactileRecord
@@ -127,6 +139,8 @@ class PlantPorts:
     tactile: str | None  # the source output the robot's TacMap stream reads
     # the finger_order index of each map on the TacMap wire, in the record's driver_finger_order
     tactile_driver_order: tuple[int, ...] | None
+    streams: Mapping[str, str]  # every other robot device port -> the sim output it reads
+    stream_specs: Mapping[str, PortSpec]  # each such port -> its value's spec
 
 
 def plant_ports(plan: dict[str, Any]) -> PlantPorts:
@@ -135,15 +149,20 @@ def plant_ports(plan: dict[str, Any]) -> PlantPorts:
     The device streams are the robot processes' inputs that are neither ``Sourced`` nor
     frozen and that a sim member produces; each goes out on its transport: the joints in the
     robot region (with every port that reads a joint ref), a camera in its own region, the
-    TacMap on ZMQ. A camera or the TacMap stream publishes its source's current frame: a run
-    trained on delayed frames records its delay select's output, which keeps the source's output
-    name (``dextrah.nodes.delay``), and the plant leaves the frame's age to the transport, as the robot.
+    TacMap on ZMQ and any other stream in a stream region (``stream_region``). A camera or
+    the TacMap stream publishes its source's current frame: a run trained on delayed frames
+    records its delay select's output, which keeps the source's output name
+    (``dextrah.nodes.delay``), and the plant leaves the frame's age to the transport, as the
+    robot.
+
+    The robot commands the joint targets alone: every other robot output the sim reads
+    stays at its seed.
 
     Raises:
         ValueError: the plan has no sim process; a robot port reads two refs; the robot
             reads no joints from the sim or feeds it no joint target; a camera stream is not
             an RGB8 frame, or the TacMap stream not a byte map; a camera or TacMap stream
-            reads an output not named as its port; a device stream has no plant transport.
+            reads an output not named as its port.
     """
     processes = plan["processes"]
     if PROCESS.SIM not in processes:
@@ -221,21 +240,26 @@ def plant_ports(plan: dict[str, Any]) -> PlantPorts:
             f"the TacMap stream {PORT.TACTILE_DEFORM_RAW!r} is "
             f"{specs[PORT.TACTILE_DEFORM_RAW]}; pack_zmq_frame sends uint8 byte maps"
         )
-    if streams:
-        raise ValueError(
-            f"device streams {sorted(streams)} have no plant transport (the plant publishes "
-            f"the joints, img_<stream>_raw cameras and {PORT.TACTILE_DEFORM_RAW!r})"
-        )
+    camera_pairs = tuple(tuple(pair) for pair in plan["camera_pairs"])
     return PlantPorts(
         seeds=seeds,
         joint_targets=(joint_targets[0], joint_targets[1]),
         joints=joints,
         cameras={port: sources[port] for port in cameras},
         camera_specs={port: specs[port] for port in cameras},
-        camera_pairs=tuple(tuple(pair) for pair in plan["camera_pairs"]),
+        camera_pairs=camera_pairs,
         tactile=None if tactile is None else sources[PORT.TACTILE_DEFORM_RAW],
         tactile_driver_order=None if tactile is None else driver_order(plan["tactile_record"]),
+        streams=streams,
+        stream_specs={port: specs[port] for port in streams},
     )
+
+
+def stream_region(shm_name: str, port: str, spec: PortSpec, *, create: bool) -> StreamSharedMemory:
+    """The stream region of ``port`` (``region_name``), holding one value of its plan spec:
+    created by the plant, attached by the robot process."""
+    dtype = torch.empty(0, dtype=spec.dtype).numpy().dtype
+    return StreamSharedMemory(region_name(shm_name, port), spec.shape, dtype, create=create)
 
 
 def serves_object_pose(plan: dict[str, Any]) -> bool:
@@ -340,7 +364,8 @@ def plant_setup(
     Raises:
         FileNotFoundError, ValueError: see ``sidecar_adr_increments``, ``success_key``,
             ``plant_ports`` and ``plant_seeds``; the TacMap port and the plan disagree; the profile has no robot
-            type; the plant's cfg is refused, or moves the ADR start off the sidecar's level;
+            type; the plant's cfg is
+            refused, or moves the ADR start off the sidecar's level;
             only one of ``checkpoint`` and ``policy_config`` is given.
         AssetPinError: The checkpoint's pins differ from the run's declared trees.
         AssetTreeMismatchError: A cached generation does not match its pin.
@@ -372,8 +397,8 @@ def plant_setup(
         plant = program_scaffold(task, device, tokens)
     except ValueError as exc:
         raise ValueError(
-            f"the plant's cfg — the run's tokens plus {ONE_PHYSICS_STEP} and the ADR pin at "
-            f"level {level} from the sidecar {sidecar} — is refused:\n{exc}"
+            f"the plant's cfg — the run's tokens plus {', '.join(tokens[len(env_hydra_args) :])} "
+            f"(the ADR pin at level {level} from the sidecar {sidecar}) — is refused:\n{exc}"
         ) from exc
     cfg = plant.cfg
     check_replay_adr_pin(cfg, level, f"the sidecar {sidecar}")
@@ -444,6 +469,14 @@ class PlantRegion(Protocol):
 
 class CameraRegion(Protocol):
     def write_color_frame(self, frame: np.ndarray, stamp_ns: int) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class StreamRegion(Protocol):
+    """A stream region (``StreamSharedMemory``) as the plant uses it."""
+
+    def write(self, value: np.ndarray, stamp_ns: int) -> None: ...
 
     def close(self) -> None: ...
 
@@ -539,8 +572,8 @@ class ProgramSimPlant:
     In both modes a command from another reset is dropped. Then the physics step and its
     episode accounting (``success``, the plan's success surface, read raw: ``episodes.py``),
     which prints each counted episode's line; on a done the reset fields advance and the
-    target holds the post-reset joints. Then the TacMap frame
-    and the camera frames, and last the one ``write_all_episodic`` — whose ``cpp_seq`` bump
+    target holds the post-reset joints. Then the TacMap frame, the camera frames
+    and the other streams, and last the one ``write_all_episodic`` — whose ``cpp_seq`` bump
     tells the robot the step's frames are already out. The object truth, an operator view,
     follows it.
     """
@@ -552,6 +585,7 @@ class ProgramSimPlant:
         *,
         ports: PlantPorts,
         cameras: Mapping[str, CameraRegion],
+        streams: Mapping[str, StreamRegion],
         tactile: TactileSocket | None,
         truth: ObjectTruth | None,
         control_decimation: int,
@@ -570,10 +604,16 @@ class ProgramSimPlant:
             raise ValueError(
                 f"a TacMap socket is given iff the plan streams TacMap ({ports.tactile!r})"
             )
+        if set(streams) != set(ports.streams):
+            raise ValueError(
+                f"stream regions {sorted(streams)} are not the plan's other device streams "
+                f"{sorted(ports.streams)}"
+            )
         self._env = env
         self._region = region
         self._ports = ports
         self._cameras = dict(cameras)
+        self._streams = dict(streams)
         self._tactile = tactile
         self._truth = truth
         if tactile is not None:
@@ -755,10 +795,16 @@ class ProgramSimPlant:
             port: self._env.read(self._ports.cameras[port]).detach().cpu().numpy()[0]
             for port in self._cameras
         }
-        if frames:
+        values = {
+            port: self._env.read(self._ports.streams[port]).detach().cpu().numpy()
+            for port in self._streams
+        }
+        if frames or values:
             stamp_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
             for port, frame in frames.items():
                 self._cameras[port].write_color_frame(frame, stamp_ns)
+            for port, value in values.items():
+                self._streams[port].write(value, stamp_ns)
         self._region.write_all_episodic(
             position=q,
             velocity=qd,
@@ -773,7 +819,7 @@ class ProgramSimPlant:
 
     def close(self) -> None:
         """Unlink the regions and close the TacMap socket and the object truth."""
-        for region in (self._region, *self._cameras.values()):
+        for region in (self._region, *self._cameras.values(), *self._streams.values()):
             region.close()
         if self._tactile is not None:
             self._tactile.close(linger=0)
@@ -841,12 +887,13 @@ def build_plant(
     bind_address: str,
     truth: tuple[int, float] | None,
 ) -> ProgramSimPlant:
-    """Build the env, check it serves the plan, create the regions and publish the boot state;
-    the plant runs in the ``lockstep`` mode. ``truth`` is the object truth's port and rate.
+    """Build the env, check it serves the plan, take its first step, create the regions and
+    publish the boot state; the plant runs in the ``lockstep`` mode. ``truth`` is the object
+    truth's port and rate.
 
     Raises:
         ValueError: the plan is stale against the running task (``check_plan_nominals``,
-            ``check_plan_tactile``, ``verify_plan_digest``).
+            ``check_plan_tactile``, ``verify_plan_digest``, ``verify_commanded_inputs``).
     """
     env = _plant_env(setup.cfg, setup.seeds)
     program = env.program
@@ -855,6 +902,14 @@ def build_plant(
             check_plan_nominals(program.deployment_plan, proc["frozen_nominals"], name)
     check_plan_tactile(program.deployment_plan, setup.plan)
     verify_plan_digest(setup.plan, plan_declaration_digest(program.graph, program.deployment_plan))
+    verify_commanded_inputs(setup.plan, program.deployment_plan)
+    env.reset()
+    plant_env = _ProgramPlantEnv(env, setup.ports.joint_targets)
+    # A simulator's first step can take seconds (Newton captures its solver's graph, and
+    # compiles its kernels on a cold cache), which a robot reading the region would see as a
+    # stalled clock. It is taken here, on the seeds, before any region exists, and the reset
+    # after it is the state the plant boots from.
+    plant_env.step()
     env.reset()
     # The first publish can bind sockets lazily; own every resource until it succeeds.
     with ExitStack() as cleanup:
@@ -879,6 +934,10 @@ def build_plant(
             )
             cleanup.callback(camera.close)
             cameras[port] = camera
+        streams = {}
+        for port, spec in setup.ports.stream_specs.items():
+            streams[port] = stream_region(shm_name, port, spec, create=True)
+            cleanup.callback(streams[port].close)
         tactile = None
         if setup.tactile_port is not None:
             import zmq
@@ -888,10 +947,11 @@ def build_plant(
             tactile.setsockopt(zmq.SNDHWM, TACTILE_SNDHWM)
             tactile.connect(f"tcp://{bind_address}:{setup.tactile_port}")
         plant = ProgramSimPlant(
-            _ProgramPlantEnv(env, setup.ports.joint_targets),
+            plant_env,
             region,
             ports=setup.ports,
             cameras=cameras,
+            streams=streams,
             tactile=tactile,
             truth=truth_stream,
             control_decimation=setup.control_decimation,
@@ -933,6 +993,17 @@ def stop_on_interrupt() -> threading.Event:
 
     signal.signal(signal.SIGINT, interrupt)
     return stopped
+
+
+def kit_app() -> Any | None:
+    """The Kit app this process runs, or None in a Kit-free one."""
+    from isaaclab.utils import has_kit
+
+    if not has_kit():
+        return None
+    import omni.kit.app
+
+    return omni.kit.app.get_app()
 
 
 def main() -> None:
@@ -997,77 +1068,87 @@ def main() -> None:
             f"{NODE.OBJECT_STATE!r} node"
         )
 
-    from isaaclab.app import AppLauncher
-    from isaaclab.app.settings_manager import get_settings_manager
-
-    # an explicit Kit visualizer is the GUI (IsaacLab resolves it to a non-headless app)
-    kit = {"visualizer": "kit"} if args.gui else {"headless": True}
-    app = AppLauncher(enable_cameras=bool(ports.cameras), device=args.device, **kit).app
-    stopped = stop_on_interrupt()  # after AppLauncher, which installs its own SIGINT handler
+    # Kit starts here, in the process a plant that needs it re-execs into (``launch`` below),
+    # ahead of the cfg's imports of the pip OpenUSD library; a Kit-free plant starts none.
+    runtime = SimulationRuntime()
     # Kit's extension load can rewrite sys.path: re-assert it.
     for path in os.environ.get("PYTHONPATH", "").split(os.pathsep):
         if path and path not in sys.path:
             sys.path.append(path)
     plant = None
-    exit_code = 0
-    try:
-        if args.gui and not get_settings_manager().get("/isaaclab/has_gui"):
-            # HEADLESS=1 in the environment wins over the Kit visualizer
-            raise RuntimeError("--gui: IsaacLab resolved the app headless; unset HEADLESS")
-        setup = plant_setup(
-            args.task,
-            args.plan,
-            args.sidecar,
-            read_tokens(args.env_hydra_args),
-            args.device,
-            args.seed,
-            args.tactile_port,
-            checkpoint=args.checkpoint,
-            policy_config=args.policy_config,
-        )
-        plant = build_plant(
-            setup,
-            args.shm_name,
-            args.lockstep,
-            bind_address=args.bind_address,
-            truth=None if args.truth_port is None else (args.truth_port, args.truth_hz),
-        )
-        adoption = (
-            "free-running, adopting the newest command before any physics step"
-            if args.lockstep == "off"
-            else f"lockstep, adopting every {setup.control_decimation} physics steps"
-        )
-        # the boot state is out: a robot may attach (scripts wait for this line)
-        print(
-            f"{READY_MARKER} {args.task} on {args.shm_name}: {adoption}, ADR "
-            f"{setup.adr_level}, cameras {sorted(ports.cameras)}, TacMap {setup.tactile_port}",
-            flush=True,
-        )
-        plant.run(
-            lambda steps: (
-                stopped.is_set()
-                # Kit stops running when the --gui window closes (or Kit shuts down headless):
-                # end the run with its counts rather than serve on without the app
-                or not app.is_running()
-                or (args.steps is not None and steps >= args.steps)
-                or (args.num_episodes is not None and plant.counts.episodes >= args.num_episodes)
-            )
-        )
-    except KeyboardInterrupt:
-        pass  # the operator's (or the smoke's) stop: report and shut down below
-    except BaseException:
-        exit_code = 1
-        traceback.print_exc()
-        raise
-    finally:
+    # Kit's fast shutdown ends the process as the runtime closes, before an exception
+    # propagates: the runtime passes the block's status to it.
+    with runtime:
         try:
+            setup = plant_setup(
+                args.task,
+                args.plan,
+                args.sidecar,
+                read_tokens(args.env_hydra_args),
+                args.device,
+                args.seed,
+                args.tactile_port,
+                checkpoint=args.checkpoint,
+                policy_config=args.policy_config,
+            )
+            if args.gui and setup.cfg.renderer_cfg.renderer_type == "ovrtx":
+                raise ValueError(
+                    "--gui opens the Kit viewport, and the run's renderer, ovrtx, cannot share a "
+                    "process with Kit"
+                )
+            # an explicit Kit visualizer is the GUI (IsaacLab resolves it to a non-headless app)
+            kit = {"visualizer": "kit"} if args.gui else {"headless": True}
+            runtime.launch(
+                setup.cfg,
+                argparse.Namespace(enable_cameras=bool(ports.cameras), device=args.device, **kit),
+            )
+            stopped = stop_on_interrupt()  # after Kit, which installs its own SIGINT handler
+            app = kit_app()
+            if args.gui:
+                from isaaclab.app.settings_manager import get_settings_manager
+
+                if not get_settings_manager().get("/isaaclab/has_gui"):
+                    # HEADLESS=1 in the environment wins over the Kit visualizer
+                    raise RuntimeError("--gui: IsaacLab resolved the app headless; unset HEADLESS")
+            plant = build_plant(
+                setup,
+                args.shm_name,
+                args.lockstep,
+                bind_address=args.bind_address,
+                truth=None if args.truth_port is None else (args.truth_port, args.truth_hz),
+            )
+            adoption = (
+                "free-running, adopting the newest command before any physics step"
+                if args.lockstep == "off"
+                else f"lockstep, adopting every {setup.control_decimation} physics steps"
+            )
+            # the boot state is out: a robot may attach (scripts wait for this line)
+            print(
+                f"{READY_MARKER} {args.task} on {args.shm_name}: {adoption}, ADR "
+                f"{setup.adr_level}, cameras {sorted(ports.cameras)}, TacMap {setup.tactile_port}",
+                flush=True,
+            )
+            plant.run(
+                lambda steps: (
+                    stopped.is_set()
+                    # Kit stops running when the --gui window closes (or Kit shuts down
+                    # headless): end the run with its counts rather than serve on without the app
+                    or (app is not None and not app.is_running())
+                    or (args.steps is not None and steps >= args.steps)
+                    or (
+                        args.num_episodes is not None and plant.counts.episodes >= args.num_episodes
+                    )
+                )
+            )
+        except KeyboardInterrupt:
+            pass  # the operator's (or the smoke's) stop: report and shut down below
+        except BaseException:
+            traceback.print_exc()
+            raise
+        finally:
             if plant is not None:
                 print(f"{COUNTS_MARKER} {json.dumps(dataclasses.asdict(plant.counts))}", flush=True)
                 plant.close()
-        finally:
-            # Kit's fast shutdown ends the process inside close(), before an exception
-            # propagates: pass the status explicitly (as dextrah.training.simulation_runtime does).
-            app.close(exit_code=exit_code)
 
 
 if __name__ == "__main__":

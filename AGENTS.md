@@ -12,8 +12,9 @@ Robots and task families (each family's `gym_setup.py` under `src/dextrah/envs/`
 
 - **Kuka-Allegro** — lift teacher and students, cspace reposing (including contact-gated and
   PBT variants) and FMB insertion.
-- **Rizon-Sharpa** — lift teacher and camera-rig students, cspace reposing and
-  FMB/post-training insertion tasks.
+- **Rizon-Sharpa** — lift teacher and camera-rig students, the clutter lift (its state teacher
+  and its instructed foveated and fixed-camera tasks, each also with touch), cspace reposing
+  and FMB/post-training insertion tasks.
 - **Droid FR3** — a Franka FR3 arm with a Robotiq 2F-85 gripper: the lift teacher and its
   stereo DAgger student (`envs/droid/lift/`), a URDF profile in `pose` action mode.
 
@@ -73,7 +74,7 @@ Before editing a file, read the record entries whose `binds:` name it; declare a
     their LICENSE and NOTICE.
   - `checkout.py` — the checkout guard: a launch reads only its own checkout's code and configs.
 - `configs/train/` — literal yaml training recipes (see its `README.md`)
-  - `<task>/` — one folder per env task (`lift/`, `insertion/`, `cspace_reposing/`): a recipe
+  - `<task>/` — one folder per env task (`lift/`, `clutter_lift/`, `insertion/`, `cspace_reposing/`): a recipe
     sits in the env-task folder of its `config_path` agent yaml
 - `configs/deploy/` — deploy yamls for the sim plant
 - `configs/osmo/` — OSMO site profiles

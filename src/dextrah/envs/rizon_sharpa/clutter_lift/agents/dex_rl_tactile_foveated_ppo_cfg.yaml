@@ -1,0 +1,131 @@
+# Rizon-Sharpa foveated clutter lift with touch, on the
+# task's ordered Dict channels (rs_tactile_foveated_clutter_student,
+# src/dextrah/envs/rizon_sharpa/clutter_lift/obs_layouts.py). PhysX only.
+#
+# This is dex_rl_foveated_ppo_cfg.yaml with the tactile channels: the two observation keys,
+# which the normalizer leaves as they are, a tactile encoder whose 40 columns join the state
+# and the vision embedding before the recurrent encoder, and those 40 columns in that
+# encoder's input. `_include` merges top-level keys shallowly, so the policy block and the
+# observation groups are restated whole; every other value is the included yaml's.
+_include: dex_rl_foveated_ppo_cfg.yaml
+# The tactile maps are in [0, 1] and their encoder reads the anchors as they are.
+obs_normalization_ignore_keys:
+- vision_tokens
+- instruction_code
+- sharpa_tactile_deform
+- sharpa_tactile_anchor_xyz
+policy:
+  requires_cameras: true
+  obs_specs:
+    vision_tokens: ???
+    instruction_code: ???
+    joint_pos_noisy: ???
+    arm_0_fk_pos_noisy: ???
+    gaze_state: ???
+    last_actions: ???
+    fabric_q: ???
+    nominal_delta_noisy: ???
+    sharpa_tactile_deform: ???
+    sharpa_tactile_anchor_xyz: ???
+  graph:
+    instruction_tokens:
+      _include: dexrl:blocks/encoders/instruction_tokens.yaml
+      inputs: {code: instruction_code}
+      outputs: {tokens: language_tokens, padding: language_padding}
+      instructions_path: pkg:dextrah/envs/rizon_sharpa/clutter_lift/agents/grasp_instructions.json
+      width: 256
+    vision_fusion:
+      _include: dexrl:blocks/fusion/vision_language_fusion.yaml
+      inputs:
+        vision_tokens: vision_tokens
+        language_tokens: language_tokens
+        language_padding: language_padding
+      outputs: {embedding: vision_readout}
+      vision_dim: 384
+      num_tokens: 64
+    vision_encoder:
+      _include: dexrl:blocks/encoders/mlp.yaml
+      inputs: [vision_readout]
+      outputs: {embedding: vision_emb}
+      input_dim: 512
+      hidden_dims: [128]
+      activation: gelu
+    # Each finger's 60 x 60 map is read where the finger is (its anchor).
+    tactile_encoder:
+      _include: dexrl:blocks/encoders/tactile_film_cnn.yaml
+      inputs: {tactile: sharpa_tactile_deform, anchor: sharpa_tactile_anchor_xyz}
+      outputs: {embedding: tactile_emb}
+      num_fingers: 5
+      embed_dim: 40
+    concat_state:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: ${state_obs_keys}
+      outputs: [state_obs_flat]
+    concat_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [state_obs_flat, vision_emb, tactile_emb]
+      outputs: [obs_concat]
+    encoder:
+      _include: dexrl:blocks/encoders/lstm.yaml
+      inputs: {x: obs_concat, dones: _dones}
+      predict_inputs: {x: obs_concat}
+      outputs: {embedding: emb}
+      input_dim: ${eval:'${state_obs_dim} + 128 + 40'}
+      lstm_units: 1024
+      mlp_units: [512, 512]
+      concat_input: true
+      concat_output: true
+    concat_emb_obs:
+      _include: dexrl:blocks/fusion/concat.yaml
+      inputs: [emb, state_obs_flat, vision_emb]
+      outputs: [emb_with_obs]
+    action_head:
+      _include: dexrl:blocks/action_heads/motor_gaze_gaussian.yaml
+      gaze_action_dim: 2
+      action_chunk_size: 4
+      log_std_bounds: [-11.0, 0.5]
+      inputs: {emb: emb, action: action}
+      outputs: {loc: loc, scale: scale, log_prob: log_prob, entropy: entropy}
+      predict_inputs: {emb: emb}
+      predict_outputs:
+        loc: loc
+        scale: scale
+        action: action
+        mode: mode
+        log_prob: log_prob
+        entropy: entropy
+      input_dim: 512
+      action_dim: ${action_dim}
+    value_head:
+      _include: dexrl:blocks/value_heads/linear.yaml
+      inputs: {emb: emb}
+      outputs: {value: value}
+      input_dim: 512
+    object_position_head:
+      _include: dexrl:blocks/heads/mlp.yaml
+      inputs: {emb: emb_with_obs}
+      outputs: {prediction: pred_object_pos}
+      input_dim: ${eval:'512 + ${state_obs_dim} + 128'}
+      output_shape: "${chunk_shape:${policy.graph.action_head.action_chunk_size},3}"
+obs_groups:
+  obs:
+  - vision_tokens
+  - instruction_code
+  - joint_pos_noisy
+  - arm_0_fk_pos_noisy
+  - gaze_state
+  - last_actions
+  - fabric_q
+  - nominal_delta_noisy
+  - sharpa_tactile_deform
+  - sharpa_tactile_anchor_xyz
+  states:
+  - proprio
+  - measured_joint_torque
+  - clutter_object_states
+  - object_goal
+  - hand2object
+  - last_actions
+  - fabric_q
+  - nominal_delta
+  - gaze_state

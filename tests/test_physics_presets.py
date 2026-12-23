@@ -3,8 +3,8 @@
 import pytest
 
 pytest.importorskip("isaaclab")
+from isaaclab_isaacsim.physics import PhysxCfg
 from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg, XPBDSolverCfg
-from isaaclab_physx.physics import PhysxCfg
 
 from dextrah.compat.isaaclab_presets import resolve_presets
 from dextrah.envs.kuka_allegro.lift.program_env_cfg import DextrahKukaAllegroLiftProgramEnvCfg

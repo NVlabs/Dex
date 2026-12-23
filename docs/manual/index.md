@@ -12,7 +12,7 @@
       <a class="dex-button dex-button-quiet" href="#see-the-policies-follow-the-workflow">See the policies <span aria-hidden="true">▶</span></a>
       <a class="dex-button dex-button-quiet" href="../../">Code <span aria-hidden="true">↗</span></a>
     </div>
-    <p class="dex-hero-links"><a href="tutorial-deploy/">Zero-code deployment ↗</a></p>
+    <p class="dex-hero-links"><a href="tutorial-deploy/">Zero-code deployment ↗</a><a href="https://research.nvidia.com/labs/dex-robotics/">Developed by the Dex team at NVIDIA ↗</a></p>
   </div>
   <figure class="dex-hero-media">
     <video controls playsinline preload="none" poster="_static/media/rizon-physx-v4.webp" aria-label="Rizon arm with a Sharpa hand lifting an object in PhysX simulation">
@@ -145,6 +145,7 @@ tutorial-evaluate
 tutorial-deploy
 tutorial-chain
 tutorial-adept
+tutorial-fovidex
 tutorial-task
 tutorial-robot
 tutorial-sensor

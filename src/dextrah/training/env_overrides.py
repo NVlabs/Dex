@@ -129,9 +129,9 @@ def validate_env_override_keys(
         key = key.lstrip("+~-")
         if key.startswith("env."):
             explicit[key] = value
-    pristine = resolve_active_presets(
-        pristine, selected, explicit, root_path="env", strict_explicit=False
-    )
+    cfgs = {"env": pristine}
+    resolve_active_presets(cfgs, selected, explicit, strict_explicit=False)
+    pristine = cfgs["env"]
     problems = env_override_key_problems(pristine, env_hydra_args)
     if problems:
         raise ValueError(

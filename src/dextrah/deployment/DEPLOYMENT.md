@@ -68,10 +68,24 @@ trajectories across physics backends or hardware.
 An explicit deployment `--seed` overrides that value. Older artifacts with a missing or
 unresolved seed require `--seed`; the launcher does not invent one.
 
-The sim worker uses the existing Kit bootstrap. Isaac RTX is the supported
-renderer for this deployment path; OVRTX sim deployment needs a separate
-bootstrap change. OVRTX and Newton renderer training acceptance does not
-qualify this worker or its camera transport.
+The sim worker boots the runtime the run trained on, as training does
+(`SimulationRuntime`). A run on PhysX or Isaac RTX needs Kit: the worker
+resolves the run's config, then restarts once into a process that starts Kit
+first. A run on Newton with `renderer=ovrtx` or `renderer=newton_renderer`
+starts no Kit, which OVRTX cannot share a process with. `--gui` is the Kit
+viewport, so the worker refuses it on an OVRTX run.
+
+A simulator's first step can take seconds: under Newton it captures the
+solver's graph, and compiles its Warp kernels when the machine's kernel cache
+is cold. The worker takes that step on the seeds and resets again before it
+creates a region, so the robot process never reads a clock that stalls on it,
+and the boot state is a reset's.
+
+The plant smoke takes a run's backend as env arguments (`python -m
+tests.program_shm_smoke --env-arg physics=newton_mjwarp --env-arg
+renderer=ovrtx ...`). The foveated clutter lift's plant passes it on Newton
+with OVRTX and with the Newton renderer; no other head's camera transport has
+been run under either renderer.
 
 ## Program deployment plan schema
 
@@ -84,6 +98,10 @@ start. The plan carries:
   records.
 - `graph`, `entry_order`, and per process `members`, `inputs`, `outputs`,
   `entries`, `frozen`, `frozen_nominals` and `privileged`.
+- Per process with operator-selected inputs, `commanded`: a map from port to
+  `{choices, digest, stated_as}`. `choices` lists the ordered choices, `digest`
+  identifies that ordering, and `stated_as` names the identity the policy checks.
+  Processes without commanded inputs omit this block.
 - Per process, an entry for every port in each of these maps:
   - `input_shapes`/`output_shapes`: the per-env shape, i.e. the training
     buffer's shape without the batch dimension. Deployment serves
@@ -114,7 +132,8 @@ The export fails at training start on a port that has no buffer to read a shape
 and dtype from. A producer that no training reader computes declares its
 `OutTensor` shape and dtype.
 
-The `sim` process's `members` are the nodes no robot process claims.
+The `sim` process's `members` are the nodes no robot process claims, excluding
+each stand-in's served node and every node wired downstream of it.
 `validate_deployment` refuses a plan in which one of them reads a robot
 member's product that the producing process does not declare among its
 outputs: no stream and no seed could carry it to the deployed sim. The message
@@ -129,7 +148,12 @@ layout is unchanged.
 `src/dextrah/deployment/program/schema.py` holds the checks the program robot host runs
 on its plan at load.
 The program host refuses (`PlanSchemaError`):
-- a plan missing any field above, including either camera key;
+- a plan missing a required field above, including either camera key;
+- a present `commanded` block that is empty or malformed, whose choices are not
+  distinct non-empty strings, whose digest disagrees with those choices, or whose
+  `stated_as` is empty or conflicts with another statement;
+- a commanded port that is not a non-frozen batched scalar `torch.int64` input,
+  or commanded inputs that differ from the running declaration;
 - a camera record that is not a mapping or is missing a required field,
   a camera input without a record or a record for no camera input;
 - a record whose `stream` disagrees with its port name, whose
@@ -153,7 +177,7 @@ The schema does not validate calibration numbers individually (for example,
 quaternion norm or positive focal length). The launcher's cell check below
 compares the recorded pose/link and calibration with the selected cell camera.
 
-The checkpoint sidecar and `env_hydra_args.txt` are unchanged.
+The checkpoint sidecar format and `env_hydra_args.txt` are unchanged.
 
 ## Program robot host
 
@@ -231,7 +255,8 @@ is eager.
 program task. It builds the task's `DexProgramEnv` with the plan's `sim` process
 as its deploy build (`cfg.deploy_build = deploy_build_for(plan, "sim")`). It
 serves the program robot host over an episodic robot region, one camera region
-per camera stream and the TacMap ZMQ stream:
+per camera stream, the TacMap ZMQ stream and one stream region per other device
+stream:
 
 ```bash
 python -m dextrah.deployment.program.sim_worker --task <program id> \
@@ -249,7 +274,8 @@ object-pose-producing sim process.
 Every value comes from the plan, the checkpoint sidecar or the run's env
 arguments through `program_scaffold`; no agent yaml is read. The table pose is
 the plan's `table_transforms` nominal. `--lockstep` has no default here (the launcher's is `off`; see "Adoption timing: two
-modes"). Once the boot state is published the worker prints
+modes"). Once the env has taken its first step and reset, and the boot state is
+published, the worker prints
 `PROGRAM_SIM_READY`, naming the mode; at exit it prints `PROGRAM_SIM_COUNTS`
 and its step, wait, adoption, drop, stale and reset counts, its lag
 histogram and its episode and success counts as JSON.
@@ -282,8 +308,24 @@ are neither `Sourced` nor frozen and that a sim member produces:
 - `sharpa_tactile_deform_raw` is sent as `pack_zmq_frame` messages (the camera
   wire, below) on a PUSH socket to `--tactile_port`. A TacMap stream without the
   port, or the port without a stream, is refused.
+- Any other device stream (the foveated policy's `instruction_index`) gets a
+  stream region named `<shm_name>_<port>` of the port's recorded shape and
+  dtype (**Stream regions**, below), written each cycle under the cameras' stamp.
 
-Any other device stream is refused, and so is a plan without a `sim` process.
+The robot commands the joint targets alone. Every other robot output a sim
+member reads stays at its seed.
+A plan without a `sim` process is refused.
+
+**Foveated camera capture.** A deployed foveated run's camera sends its lens's whole frame
+on plan port `img_left_raw`, at the cell camera's calibrated size (1920x1200 for
+`basler_center`), from the sim plant's region `<shm_name>_<port>`. The
+policy process samples the foveated image out of that frame at the policy's gaze
+(`nodes/retina_sampler.py`), with the cell camera's lens and the size and magnification of
+the run's `env.foveated_camera`.
+
+`env.foveated_camera.pool_enabled_deploy` anti-aliases the deployed image: the sampler takes
+`pool_res_mult` samples per side for each sample of the image and averages them. The foveated
+clutter lift deploys pooled at 2.
 
 **Seeding.** Every sim input is pinned before the env's dry cycle to zeros of its
 plan shape and dtype. The one exception is the joint position target, which is
@@ -357,8 +399,8 @@ two control boundaries. Training is unchanged.
 2. One `env.step`. If the env reset, `reset_seq` increments, the done mask
    becomes `1` (one env, bit 0), `reset_wall_ns` takes `time.time_ns()`, and the
    target holds.
-3. The TacMap frame (a full pipe drops it), then every camera region, then
-   exactly one `write_all_episodic`. The `cpp_seq` bump in that single locked
+3. The TacMap frame (a full pipe drops it), then every camera region and every
+   stream region, then exactly one `write_all_episodic`. The `cpp_seq` bump in that single locked
    write tells the robot that the step's frames are already out.
 
 **Adoption timing: two modes.** The plant runs in one of two modes: `off`,
@@ -486,8 +528,8 @@ Operator flags, refused where they mean nothing (`program/launch.py`
 `loop_timing_refusals`, `sim_view_refusals`):
 
 - `--gui` (the sim worker): the worker opens the Kit viewport instead of
-  running headless. The yaml `sim:` key stays refused; the viewport is this
-  flag.
+  running headless; an OVRTX run, which runs without Kit, refuses it. The yaml
+  `sim:` key stays refused; the viewport is this flag.
 - `--loop_timing <n>` (the robot process): every `n` ticks the loop prints the
   tick rate and the wall-clock mean of each section (`gate`, `read`,
   `commands`, `feeds`, `tick` up to the targets' copy to the host, `write`).
@@ -521,8 +563,11 @@ manifest whose `physics_dt` / `env_decimation` differ from the scaffold's
 streams (`launch.bind_feeds`): one `camera_feeds.PairedCameraFeed` per stereo
 pair the plan declares, one `ShmCameraFeed` or `ZmqFeed` (`zmq_camera`) per
 other camera (on its `<shm_name>_<port>` camera region, or on its `--camera_port`
-below) and one more `ZmqFeed` (`program/feeds.tactile_feed`) on the
-TacMap port. A feed may deliver several ports (a pair delivers both eyes, or
+below), one more `ZmqFeed` (`program/feeds.tactile_feed`) on the
+TacMap port and one `program/feeds.ShmStreamFeed` per other device stream, on the
+sim plant's `<shm_name>_<port>` stream region (the foveated policy's
+`instruction_index`).
+A feed may deliver several ports (a pair delivers both eyes, or
 neither, under one stamp); the host refuses feeds whose ports miss, exceed or
 repeat the plan's device streams. It builds `ProgramRobotHost`, whose `make_driver` factory
 builds the `DexRLPolicyDriver` (the zero-action `MockDriver` under `--mock`)
@@ -583,6 +628,20 @@ template makes later cluster submissions refuse the checkout). A local run deplo
 
 The launch adds no training or SHM-layout change (the episodic block's
 `cmd_read_seq` is the sim plant's, above).
+
+**A foveated run.** A foveated run
+(`configs/train/clutter_lift/rizon_sharpa_clutter_lift_foveated_ppo.yaml`) deploys from
+`program_rs_sim.yaml`. Its camera region carries the lens's whole frame at the cell camera's
+calibrated size (1920x1200 for `basler_center`), and the policy samples the foveated image
+out of the newest frame at its gaze (**Foveated camera capture**, above). The sim plant
+draws an instruction with each episode, publishes it on its stream region and refuses an
+`instruction` key.
+
+The robot's environment needs the two extras training's does: dex's `foveated` and dex-rl's
+`language`. The first launch fetches the encoder's checkpoint
+(`env.frozen_vision_encoder.weights`) into the Hugging Face hub cache, or reads the FOVI
+run folder the run named, at the same path. It also encodes the run's instructions with
+`nvidia/Cosmos3-Edge` into `~/.cache/dex_rl/instructions`.
 
 ### Program clients
 
@@ -689,6 +748,13 @@ when it attaches (published, colour enabled, the plan's height and width, the
 pixels right after the header and inside the region) and refuses a mismatch by
 field. Each read is one seqlock generation of frame number, monotonic stamp and
 pixels.
+
+**Stream regions.** A stream region (`sim_shm.StreamSharedMemory`) is the sim
+plant's own layout, with no robot-control counterpart: a 24-byte header (`uint64`
+seqlock, `uint64` monotonic stamp in ns, `uint64` write count), then one array of
+the port's recorded shape and dtype. Its one writer is the plant, which creates
+and unlinks every region; the robot attaches and refuses one of another size. A read is one seqlock
+generation, and nothing before the first write.
 
 **Normal sensor delivery freshness.** The budget is 0.2 seconds, measured in
 elapsed plant time (`cpp_seq` counts), independent of policy

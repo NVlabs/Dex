@@ -88,6 +88,92 @@ its own starting ADR levels for BC and PPO.
 The other checkpoint selectors, `#best` and `#best:<group>`, are listed in
 [Teacher to student](tutorial-chain.md#2-distill-a-stereo-student).
 
+## Start from a published checkpoint
+
+To skip a stage, download a trained checkpoint from the
+[`nvidia/ADEPT`](https://huggingface.co/nvidia/ADEPT) Hugging Face repository
+and pass it as the teacher. Like the recipes, these checkpoints are not the
+paper's runs.
+
+A Rizon-Sharpa checkpoint records the version of the robot model it trained
+with, and a launch refuses one recorded for another version. All three folders
+load on this release: `adept-pretrained` and `adept-post-trained-2` match its
+Rizon-Sharpa robot.
+
+| Folder | Checkpoint | Start at |
+|---|---|---|
+| `adept-pretrained` | Rizon-Sharpa reposing teacher, its best checkpoint at ADR level 50 | [post-training](#2-post-train-an-fmb-insertion-teacher) |
+| `adept-post-trained-2` | Rizon-Sharpa FMB insertion teacher after post-training, its latest checkpoint | [distillation](#3-distill-a-perceptive-fmb-student) or playback |
+| `adept-post-trained-1` | Kuka-Allegro FMB insertion teacher after post-training, its latest checkpoint | distillation or playback |
+
+Kuka-Allegro has no published reposing checkpoint: start its chain with
+pre-training, or start at distillation from `adept-post-trained-1`.
+
+The repository is gated: downloading needs a Hugging Face account that has been
+granted access to it, logged in with `hf auth login` or through `HF_TOKEN`. A
+fine-grained token must also be allowed to read the repository. Without access
+the download fails. Download the folders you start from:
+
+```bash
+hf download nvidia/ADEPT --include 'adept-pretrained/*' --local-dir <adept-dir>
+hf download nvidia/ADEPT --include 'adept-post-trained-2/*' --local-dir <adept-dir>
+hf download nvidia/ADEPT --include 'adept-post-trained-1/*' --local-dir <adept-dir>
+```
+
+Each folder holds `nn/<checkpoint>.pth`, its metadata sidecar
+`nn/<checkpoint>_meta.pkl` and the run's `configs/dex_rl_exp.yaml`. Keep the
+three together: a launch reads the observation contract from the sidecar and
+the network from the run configuration, and refuses the checkpoint without
+them. A downloaded checkpoint is used as named; the `#latest` and `#best`
+selectors apply only to `wandb:` references.
+
+The commands below train on the local GPU. A cluster job reads files only from
+its container, through a [mount](reference-cluster.md#assets-and-mounts).
+
+Post-train from the reposing teacher, BC and then PPO as in
+[post-training](#2-post-train-an-fmb-insertion-teacher):
+
+```bash
+python -m dextrah.training.launch --local --num_gpus 1 \
+  --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_posttrain_fmb.yaml \
+  -- --wandb_project=<project> \
+  --teacher_ckpt=<adept-dir>/adept-pretrained/nn/best_adr50_t03b6_rs_reposing_rnd_pbt16-policy_6.pth
+```
+
+Distill a post-trained teacher into a vision student. The student pins its ADR
+level to the teacher's, read from the sidecar:
+
+```bash
+python -m dextrah.training.launch --local --num_gpus 1 \
+  --recipe_yaml configs/train/insertion/rizon_sharpa_insertion_distill_posttrain_fmb_vision.yaml \
+  -- --wandb_project=<project> \
+  --teacher_ckpt=<adept-dir>/adept-post-trained-2/nn/latest_rizon_sharpa_insertion_posttrain_fmb_ppo.pth
+
+python -m dextrah.training.launch --local --num_gpus 1 \
+  --recipe_yaml configs/train/insertion/kuka_allegro_insertion_distill_posttrain_fmb_vision.yaml \
+  -- --wandb_project=<project> \
+  --teacher_ckpt=<adept-dir>/adept-post-trained-1/nn/latest_kuka_allegro_insertion_posttrain_fmb_ppo.pth
+```
+
+For the Rizon-Sharpa visuotactile student, use
+`rizon_sharpa_insertion_distill_posttrain_fmb_visuotactile.yaml` with the same
+teacher.
+
+Play a post-trained teacher:
+
+```bash
+python scripts/rl/play.py --task Dextrah-RizonSharpa-Cspace-FMB-Program \
+  --checkpoint <adept-dir>/adept-post-trained-2/nn/latest_rizon_sharpa_insertion_posttrain_fmb_ppo.pth \
+  env.starting_adr_increments=50 \
+  --num_envs 4 --num_episodes 10 --track in_success_region
+```
+
+For Kuka-Allegro, use `--task Dextrah-KukaAllegro-Cspace-FMB-Program` and the
+`adept-post-trained-1` checkpoint. Local playback does not read the ADR level
+from the sidecar, so `env.starting_adr_increments=50` plays at the level the
+checkpoint was saved at ([play a local checkpoint](tutorial-evaluate.md#play-a-local-checkpoint)).
+Put `env.*` overrides before `--track`, which takes every word after it up to the next option.
+
 ## 1. Pre-train a reposing population
 
 The recipe declares the population size. PBT trains one cluster job per policy:

@@ -144,7 +144,6 @@ class CPUProgramEnv(DexProgramEnv):
         # What DexProgramEnv.__init__ reads from the cfg's physics leaf.
         self.physics_backend = PhysicsBackend.PHYSX
         self._newton_solver = None
-        self._newton_steps_seen = 0
         self.event_manager = EventManager()
         with build("adr_test", info=SimpleNamespace(device="cpu")) as graph:
             self.success = external("success", shape=())

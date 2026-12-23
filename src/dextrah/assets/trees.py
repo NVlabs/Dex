@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from fabrics_sim.utils.robot_trees import parse_pin, robot_tree_pins, tree_dir
+from huggingface_hub.errors import RepositoryNotFoundError
 
 from dextrah.assets import ASSET_TREE_FLAG
 
@@ -267,6 +268,35 @@ def tree_root(tree: str) -> Path:
             f"asset tree {tree} is not bound in this run; the entry point must bind it"
         )
     return tree_dir(_run_pins[tree])
+
+
+def pinned_file(reference: str) -> Path:
+    """The local file ``<root>/<file>`` of a folder a record pins itself.
+
+    A run's trees are named by its recipe before its env cfg exists. A record selected with
+    that cfg (a preset) states its own root instead, and its file is fetched through the same
+    cache when first read.
+
+    Args:
+        reference: An immutable HF root followed by one file name.
+
+    Raises:
+        AssetPinError: The root is not an immutable HF dataset pin, this login cannot read
+            its dataset, or its folder holds no such file.
+    """
+    root, _, name = reference.rpartition("/")
+    check_pinned_root(root, "pinned file")
+    try:
+        folder = tree_dir(root)
+    except RepositoryNotFoundError:
+        raise AssetPinError(
+            f"{root} is not readable with this Hugging Face login: a private dataset needs "
+            "an account with access to it and `hf auth login` or HF_TOKEN"
+        ) from None
+    path = folder / name
+    if not path.is_file():
+        raise AssetPinError(f"{root} holds no file {name}")
+    return path
 
 
 def pins_state(pins: Mapping[str, str]) -> dict[str, str]:

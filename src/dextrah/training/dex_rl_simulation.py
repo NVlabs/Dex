@@ -73,11 +73,6 @@ def prepare_training_environment(
 
     run_cfg = configure_training_cameras(args, extra_args)
     evaluation_uses_viewport = evaluation_requires_viewport(run_cfg)
-    if evaluation_uses_viewport:
-        from dextrah.training.video.viewport_args import enable_viewport_capture
-
-        enable_viewport_capture(args)
-
     refuse_asset_tree_override(extra_args)
     exp = TrainingRunConfig.from_args(args, extra_args)
     exp.device = args.device
@@ -120,6 +115,10 @@ def prepare_training_environment(
         )
     prepare_training_seed(exp, rank_offset=rank_offset)
     cfg = resolve_env_cfg(exp, extra_args, authored_env_keys=agent_env_keys)
+    if evaluation_uses_viewport:
+        from dextrah.training.video.viewport_args import enable_viewport_capture
+
+        enable_viewport_capture(args, cfg.sim)
     runtime.prepare(cfg, args)
     finalize_training_env_cfg(cfg, exp, external_task=external_task)
     # Validate the finalized config and reject undeclared Kit requirements.

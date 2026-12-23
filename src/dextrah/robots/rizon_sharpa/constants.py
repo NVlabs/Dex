@@ -183,7 +183,13 @@ _D2R = math.pi / 180.0
 PALM_POSE_LIMITS: tuple[list[float], list[float]] = (
     [
         0.1,
-        -0.4,
+        # The fabric world's right wall stops the palm between y = -0.52 and
+        # -0.575, depending on its yaw, so range beyond this is dead action
+        # space. The hand's grasp centre sits 0.04 to 0.14 m toward +y of the
+        # control point: at this bound it gets as far right of the base
+        # (y = -0.46) as the left wall lets it go left, with the palm turned
+        # some 10 degrees or more toward the right.
+        -0.55,
         0.15,
         (PALM_EULER_Z_CENTER - _MAX_ANGLE_DEG) * _D2R,
         (PALM_EULER_Y_CENTER - _MAX_ANGLE_DEG) * _D2R,

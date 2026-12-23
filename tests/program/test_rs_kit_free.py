@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 RS_LIFT_IDS = (
-    "Dextrah-RizonSharpa-Lift-Distill-FisheyeWrist-Program",
     "Dextrah-RizonSharpa-Lift-Program",
     "Dextrah-RizonSharpa-Lift-Distill-Program",
     "Dextrah-RizonSharpa-Lift-Distill-LeftWrist-Program",

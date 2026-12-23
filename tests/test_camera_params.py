@@ -57,6 +57,7 @@ def _stream(camera: str, **kwargs: object) -> CameraStreamCfg:
         "mask": NoCameraMaskCfg(),
         "rand_rot_range_deg": 0.0,
         "rand_pos_range_m": 0.0,
+        "mount_jitter": "parent_euler",
         "delay_steps": (0, 0),
         "delay_fraction": (0.0, 0.0),
         "pair_skew_fraction": (0.0, 0.0),

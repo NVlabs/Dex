@@ -349,7 +349,8 @@ def test_newton_steps_are_checked_for_cuda_graph_replay_once_per_step(
 ) -> None:
     import dextrah.newton.capture as newton_capture
 
-    calls: list[tuple[str, int]] = []
+    manager = SimpleNamespace()
+    calls: list[tuple[SimpleNamespace, str]] = []
     monkeypatch.setattr(
         newton_capture, "require_runtime_cuda_graph", lambda *args: calls.append(args)
     )
@@ -357,9 +358,10 @@ def test_newton_steps_are_checked_for_cuda_graph_replay_once_per_step(
     env._require_cuda_graph()  # PhysX: no Newton runtime to ask
     assert calls == []
     env._newton_solver = "MJWarpSolverCfg"
+    env.sim = SimpleNamespace(backend_manager=manager)
     env._require_cuda_graph()
     env._require_cuda_graph()
-    assert calls == [("MJWarpSolverCfg", 1), ("MJWarpSolverCfg", 2)]
+    assert calls == [(manager, "MJWarpSolverCfg"), (manager, "MJWarpSolverCfg")]
 
 
 def test_a_physics_manager_that_folds_the_decimation_is_refused() -> None:
@@ -375,14 +377,12 @@ def test_a_physics_manager_that_folds_the_decimation_is_refused() -> None:
 def test_newton_requires_one_physics_world_per_env(
     monkeypatch: pytest.MonkeyPatch, world_count: int, raises: bool
 ) -> None:
-    # Patch the attribute, not sys.modules: the production import path stays live.
-    newton_physics = pytest.importorskip("isaaclab_newton.physics")
-    monkeypatch.setattr(
-        newton_physics,
-        "NewtonManager",
-        SimpleNamespace(get_model=lambda: SimpleNamespace(world_count=world_count)),
-    )
     env = CPUProgramEnv()
+    env.sim = SimpleNamespace(
+        backend_manager=SimpleNamespace(
+            backend=SimpleNamespace(model=SimpleNamespace(world_count=world_count))
+        )
+    )
     env._require_one_world_per_env()  # PhysX: no Newton model to ask
     env.physics_backend = PhysicsBackend.NEWTON
     if raises:

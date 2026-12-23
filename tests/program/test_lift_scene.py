@@ -68,6 +68,7 @@ def _scene(
         reset_robots_on_first_only=False,
         joint_rand_lower=None,
         joint_rand_upper=None,
+        ground_visible=True,
         use_mesh_objects=use_mesh_objects,
         object_scale_min=1.0,
         object_scale_max=1.0,

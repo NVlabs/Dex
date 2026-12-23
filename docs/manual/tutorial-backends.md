@@ -64,9 +64,10 @@ python scripts/rl/play.py --wandb_run "name:<entity>/<project>/<run name>" \
   training, as the
   [prerequisite](reference-physics.md#newton-reposing-prerequisite)
   describes.
-- The Newton insertion recipes on the FMB objects can stop on a nonfinite
-  reward with the shipped MuJoCo Warp; the
-  [known issue](../../README.md#known-issues) explains the cause.
+- The Newton insertion recipes on the FMB objects stopped on a nonfinite
+  reward with MuJoCo Warp 3.12.0; the shipped MuJoCo Warp carries the fix,
+  but their full training stages have not been rerun. The
+  [known issue](../../README.md#known-issues) has the details.
 
 [Physics and rendering](reference-physics.md#physics-selection-for-kuka-and-rizon)
 holds the full selection rules.

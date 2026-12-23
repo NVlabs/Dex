@@ -105,7 +105,11 @@ def test_replay_launches_resolved_run_config_before_creating_env(renderer: str) 
         type_comment=None,
     )
     events = []
-    env_cfg = SimpleNamespace(seed=None, renderer_cfg=SimpleNamespace(renderer_type=renderer))
+    env_cfg = SimpleNamespace(
+        seed=None,
+        renderer_cfg=SimpleNamespace(renderer_type=renderer),
+        sim=SimpleNamespace(device="cpu"),
+    )
 
     run_cfg = {
         "algorithm": "ppo",

@@ -47,7 +47,6 @@ index = "https://pypi.nvidia.com"
 url = "https://github.com/isaac-sim/IsaacLab.git"
 tag = "v3.0.0"
 commit = "{lab}"
-install = "mimic"
 extras = []
 """
 
@@ -106,7 +105,9 @@ def dex_remote(tmp_path, repos):
 
 @pytest.fixture()
 def remote(tmp_path, dep):
-    return dex_remote(tmp_path, f'[[repos]]\nname = "dep-a"\nurl = "{dep[0]}"\nref = "main"\n')
+    return dex_remote(
+        tmp_path, f'[[repos]]\nname = "dep-a"\nurl = "{dep[0]}"\nref = "main"\nextras = []\n'
+    )
 
 
 def run_entry(tmp_path, remote, command, *args, mounts=(), output=None, **env_overrides):
@@ -178,7 +179,10 @@ def test_the_job_clones_the_commits_installs_and_patches_without_the_token(tmp_p
     assert stub_calls(tmp_path) == [
         {
             "call": "uv",
-            "args": f"pip install -e {workspace}/dep-a -e {workspace}/dex[dev] setuptools>=64,<80",
+            "args": (
+                f"pip install -e {workspace}/dep-a -e {workspace}/dex[dev,foveated] "
+                "setuptools>=64,<80"
+            ),
             **reach,
         },
         {"call": "patch", "args": "", **reach},
@@ -333,9 +337,19 @@ def test_a_deps_file_without_repos_installs_only_dex(tmp_path):
     result, workspace = run_entry(tmp_path, remote, "true")
     assert result.returncode == 0, result.stdout + result.stderr
     assert [call["args"] for call in stub_calls(tmp_path)] == [
-        f"pip install -e {workspace}/dex[dev] setuptools>=64,<80",
+        f"pip install -e {workspace}/dex[dev,foveated] setuptools>=64,<80",
         "",
     ]
+
+
+def test_a_repo_is_installed_with_the_extras_deps_toml_selects(tmp_path, dep):
+    repos = f'[[repos]]\nname = "dep-a"\nurl = "{dep[0]}"\nref = "main"\nextras = ["x", "y-z"]\n'
+    result, workspace = run_entry(tmp_path, dex_remote(tmp_path, repos), "true")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert stub_calls(tmp_path)[0]["args"] == (
+        f"pip install -e {workspace}/dep-a[x,y-z] -e {workspace}/dex[dev,foveated] "
+        "setuptools>=64,<80"
+    )
 
 
 def test_the_users_own_git_files_are_left_alone(tmp_path, remote):

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
+import torch.distributed as dist
 from dex_tensors.engine import NodeCfg, OutTensor, Ref
 
 from dextrah.program.bases import IdempotentPrivilegedNode, ProgressiveComputeNode
@@ -130,6 +131,74 @@ class SuccessMetricNode(ProgressiveComputeNode):
 @dataclass(kw_only=True)
 class SuccessMetricNodeCfg(NodeCfg):
     class_type = SuccessMetricNode
+
+
+class SuccessStreakNode(ProgressiveComputeNode):
+    """Whether the population has held the success region for a run of env
+    steps: the ADR stepper's per-step success signal, where SuccessMetricNode's
+    is per episode.
+
+    Stepped in _get_dones after the success metric. A step qualifies when more
+    than ``threshold`` of the envs are in the region, counted over every rank
+    of a distributed run so that all ranks agree; ``sustained`` (0-d bool) is
+    set once ``steps`` consecutive steps qualified. The task ends every env's
+    episode on it, and that reset of every env starts the run anew. Nothing
+    qualifies while the curriculum cannot advance: with ``advancement`` off or
+    ``adr_level`` at ``num_adr_increments``. OWNED state, like the metric's:
+    the stepper's feedback read at reset returns the value of the step that
+    ended the episodes.
+    """
+
+    def __init__(self, cfg: SuccessStreakNodeCfg, *, in_region: Ref, adr_level: Ref) -> None:
+        self.in_region = in_region
+        self.adr_level = adr_level
+        self.streak = OutTensor(shape=(), dtype=torch.long)
+        # Allocated here so the stepper's reset reads False before the first reset.
+        self.sustained = OutTensor(shape=(), dtype=torch.bool)
+
+    def reset(self, env_ids: torch.Tensor | None = None) -> None:
+        if env_ids is None or len(env_ids) == self.info.num_envs:
+            device = self.info.device
+            self.streak = torch.zeros((), dtype=torch.long, device=device)
+            self.sustained = torch.zeros((), dtype=torch.bool, device=device)
+
+    def step(self) -> None:
+        cfg = self.cfg
+        if not cfg.advancement:
+            return
+        in_region = self.in_region
+        counts = torch.stack(
+            (
+                in_region.sum(dtype=torch.float64),
+                torch.full((), in_region.shape[0], dtype=torch.float64, device=in_region.device),
+            )
+        )
+        if dist.is_initialized() and dist.get_world_size() > 1:
+            # Pooled counts, not a mean of rank means: every rank steps its
+            # streak on the same number, so every rank ends its episodes on
+            # the same step.
+            dist.all_reduce(counts, op=dist.ReduceOp.SUM)
+        qualifies = (counts[0] > cfg.threshold * counts[1]) & (
+            self.adr_level < cfg.num_adr_increments
+        )
+        self.streak = (self.streak + 1) * qualifies
+        self.sustained = self.streak >= cfg.steps
+
+
+@dataclass(kw_only=True)
+class SuccessStreakNodeCfg(NodeCfg):
+    class_type = SuccessStreakNode
+    threshold: float  # fraction of the envs that must be in the region
+    steps: int  # consecutive qualifying env steps before ``sustained``
+    num_adr_increments: int  # the curriculum's last level
+    advancement: bool  # whether the curriculum advances at all
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not 0.0 <= self.threshold <= 1.0:
+            raise ValueError(f"SuccessStreakNodeCfg.threshold={self.threshold}: must lie in [0, 1]")
+        if self.steps < 1:
+            raise ValueError(f"SuccessStreakNodeCfg.steps={self.steps}: must be >= 1")
 
 
 # ── episode bookkeeping ──────────────────────────────────────────────────────

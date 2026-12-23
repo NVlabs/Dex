@@ -162,7 +162,7 @@ def test_play_restores_task_selectors_and_cli_wins(cli_renderer: str | None) -> 
         tokens.append(f"renderer={cli_renderer}")
     namespace = {
         "task_id": "Task",
-        "device": "cpu",
+        "args_cli": SimpleNamespace(device="cpu"),
         "num_envs": 2,
         "extra_args": tokens,
         "run_cfg": {

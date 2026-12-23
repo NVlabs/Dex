@@ -24,10 +24,17 @@ from tests.program.conftest import CASES, TaskCase, fake_env_for
 from tests.program.fakes import sensor_blurred
 from tests.program.test_generic_suite import _setup_case
 
+# The clutter lifts with touch read their maps as the sensor gives them and refuse a delay
+# (``test_task_clutter_lift``), so they hold no ring to number frames through.
+UNDELAYED_IDS = {
+    "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program",
+    "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program",
+}
 SENSOR_CASES = tuple(
     case
     for case in CASES
-    if any(
+    if case.id not in UNDELAYED_IDS
+    and any(
         part.name.startswith(("img_", "depth_")) or part.name == "sharpa_tactile_deform"
         for layout in case.layouts.roles.values()
         for part in layout.parts

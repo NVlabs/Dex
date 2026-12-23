@@ -310,6 +310,7 @@ def spawn_source(
     monkeypatch.setattr(isaaclab.assets, "RigidObject", lambda cfg: types.SimpleNamespace(cfg=cfg))
     stage = Usd.Stage.CreateInMemory()
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     with sim_utils.use_stage(stage):
         node.setup_scene()
     return node, stage
@@ -360,14 +361,17 @@ def test_newton_parts_spawn_passes_the_gate_in_every_world(
 
 def _replicate_and_build(monkeypatch: pytest.MonkeyPatch, stage: Usd.Stage) -> newton.Model:
     """Replicate env_0's body to every env (as the cloner does) and serve the built model."""
-    from isaaclab_newton.physics import NewtonManager
+    from isaaclab.sim import SimulationContext
 
     layer = stage.GetRootLayer()
     for k in range(1, N):
         Sdf.CopySpec(layer, BODY, layer, MESH_OBJECT_PRIM_TEMPLATE.format(k))
     UsdPhysics.Scene.Define(stage, "/physicsScene")
     model = build(stage)
-    monkeypatch.setattr(NewtonManager, "get_model", lambda: model)
+    sim = types.SimpleNamespace(
+        backend_manager=types.SimpleNamespace(backend=types.SimpleNamespace(model=model))
+    )
+    monkeypatch.setattr(SimulationContext, "instance", classmethod(lambda cls: sim))
     return model
 
 

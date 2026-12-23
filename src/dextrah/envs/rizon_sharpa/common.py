@@ -43,6 +43,7 @@ RS_LEFT_CAMERA = CameraStreamCfg(
     mask=DepthCameraMaskCfg(threshold_m=1.9),
     rand_rot_range_deg=3.0,
     rand_pos_range_m=0.03,
+    mount_jitter="parent_euler",
     delay_steps=(0, 0),
     delay_fraction=(0.0, 0.0),
     pair_skew_fraction=(0.0, 0.0),

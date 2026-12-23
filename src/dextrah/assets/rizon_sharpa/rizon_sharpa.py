@@ -25,6 +25,14 @@ _FABRICS_SIM_USD = tree_reference(
     RIZON_SHARPA_PROFILE_CFG.asset_tree,
     "urdf/rizon4s_sharpa/rizon4s_sharpa_no_spheres/rizon4s_sharpa_no_spheres_generated.usd",
 )
+# The same robot with its visual meshes instanced: the envs share one copy of them where the
+# file above gives every env its own (about 0.72M points). Bodies, masses, joints and drives
+# are that file's.
+RIZON4S_SHARPA_INSTANCEABLE_USD = tree_reference(
+    RIZON_SHARPA_PROFILE_CFG.asset_tree,
+    "urdf/rizon4s_sharpa/rizon4s_sharpa_no_spheres/"
+    "rizon4s_sharpa_no_spheres_visual_instanceable_compact_generated.usd",
+)
 
 # Per-joint reflected rotor inertia (kg*m^2) from MuJoCo Menagerie.
 # Arm: flexiv_rizon4.xml (joints 1/2=3.17, 3/4=1.38, 5/6/7=0.13).

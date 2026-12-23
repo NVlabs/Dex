@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from dex_tensors.engine import Program
+from dex_tensors.engine import InertNode, Program
 
 from dextrah.envs.program_env_cfg import ProgramEnvCfg
 from dextrah.nodes.reposing import GravityAnnealNode
@@ -45,8 +45,11 @@ def _upstream(program: Program, name: str) -> Iterator[str]:
 def test_progress_states_are_the_stepper_and_the_declared_tracks(built: BuiltProgram) -> None:
     task_case, cfg, program = built
     nodes = program.graph.nodes
+    # an inert node (a stand-in's shell) answers every attribute, and syncs nothing
     holders = {
-        type(node) for node in nodes.values() if getattr(node, "sync_multi_gpu", None) is not None
+        type(node)
+        for node in nodes.values()
+        if not isinstance(node, InertNode) and getattr(node, "sync_multi_gpu", None) is not None
     }
     assert all(issubclass(holder, PROGRESS_STATES) for holder in holders), task_case.id
     tracks = {name for name, node in nodes.items() if isinstance(node, CurriculumTrack)}

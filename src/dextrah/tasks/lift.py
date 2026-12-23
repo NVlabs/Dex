@@ -19,7 +19,7 @@ import torch
 from dex_tensors import engine
 from dex_tensors.engine import Tick
 
-from dextrah.nodes.camera_rig import NoCameraMaskCfg, resolve_camera_rig
+from dextrah.nodes.camera_rig import NoCameraMaskCfg, renders_rgb, resolve_camera_rig
 from dextrah.nodes.kinematics import ConstantsNodeCfg
 from dextrah.nodes.scene.mesh_object import MeshObjectSourceNodeCfg
 from dextrah.nodes.scene.primitive_object import PrimitiveObjectSourceNodeCfg
@@ -140,6 +140,8 @@ class LiftScene:
             (``scene_renderer_type``, None = headless), passed to the ``RobotRig``; the
             renderer also to the mesh source.
         joint_rand_lower / joint_rand_upper: per-joint reset bounds, or None.
+        ground_visible: whether the ``RobotRig``'s ground draws: False for a task whose
+            cameras render RGB.
         use_mesh_objects: the visdex mesh library (True) or the primitive set.
         objects_dir / spawn_objects_per_env: the env cfg's mesh library and scene-setup
             mode (``objects.dir`` / ``objects.spawn_per_env``), passed to the mesh source.
@@ -170,6 +172,7 @@ class LiftScene:
         renderer_type: str | None,
         joint_rand_lower: list[float] | None,
         joint_rand_upper: list[float] | None,
+        ground_visible: bool,
         use_mesh_objects: bool,
         objects_dir: str | None,
         spawn_objects_per_env: bool,
@@ -220,6 +223,7 @@ class LiftScene:
             renderer_type=renderer_type,
             joint_rand_lower=joint_rand_lower,
             joint_rand_upper=joint_rand_upper,
+            ground_visible=ground_visible,
             sim_io=articulation_io,
         )
         self.ground, self.lighting, self.articulation = (
@@ -358,6 +362,7 @@ class LiftTask:
             renderer_type=scene_renderer_type(cfg),
             joint_rand_lower=cfg.joint_reset.lower,
             joint_rand_upper=cfg.joint_reset.upper,
+            ground_visible=not renders_rgb(cfg.cameras),
             use_mesh_objects=cfg.objects.use_mesh,
             objects_dir=cfg.objects.dir,
             spawn_objects_per_env=cfg.objects.spawn_per_env,

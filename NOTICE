@@ -13,15 +13,3 @@ continue to apply to the included upstream portions.
 NVIDIA adapted the sensor and configuration for Isaac Lab's ray-caster pose
 tracking and dynamic-mesh raycasts, and adapted the quantization and blur helpers
 for batched tensor operation. The adapted files identify these modifications.
-
-Warp package patch
-==================
-
-patches/warp_tile_bvh_stack.patch contains NVIDIA Warp's tiled BVH fix
-with comment-only context changes for warp-lang 1.17.0. The patch records the
-upstream change, affected headers, and original/patched file hashes.
-https://github.com/NVIDIA/warp/pull/2182
-
-Copyright (c) 2022 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-
-The Apache-2.0 license from Warp v1.17.0 is retained in patches/LICENSE-Warp.

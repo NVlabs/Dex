@@ -25,6 +25,7 @@ class _LocalPoseCamera(MountedCamera):
     def __init__(self, view: SimpleNamespace) -> None:
         self._device = "cpu"
         self._view = view
+        self._ALL_INDICES = wp.from_torch(torch.arange(2, dtype=torch.int32))
 
     def __del__(self) -> None:
         # This probe registers no simulation callbacks to tear down.

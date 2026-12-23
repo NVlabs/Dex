@@ -48,12 +48,14 @@ from dextrah.deployment.program.schema import (
     validate_plan,
     verify_plan_digest,
 )
+from dextrah.nodes import frozen_vision_encoder
 from dextrah.program import registry
 from dextrah.program.contract import PORT, PROCESS
 from dextrah.program.deploy import (
     Frozen,
     Process,
     Sourced,
+    choices_digest,
     declared_plan,
     deploy_build_for,
     export_deployment_plan,
@@ -61,13 +63,14 @@ from dextrah.program.deploy import (
 )
 from dextrah.robots.base import create_action_layout
 from dextrah.training.dex_rl_artifacts import deployment_env_hydra_args
-from tests.program.conftest import CASES
+from tests.program.conftest import CASES, cpu_stand_ins
 from tests.program.test_generic_suite import _build_case, _setup_case
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from dex_tensors.engine import Program
+    from fovi.sensing.coords import SamplingCoords
 
     from tests.program.conftest import TaskCase
 
@@ -100,17 +103,24 @@ class Head:
     env: SimpleNamespace
     program: Program
     plan: dict[str, Any]
+    stated: dict[str, torch.Tensor]
+    """What the training program states beside its observations at training start."""
+    commanded_ports: dict[str, set[str]]
 
 
 def _export(case: TaskCase) -> Head:
-    """Build, pin the simulator stand-ins, run the dry cycle and export — training start."""
+    """Build, pin the simulator stand-ins, run the dry cycle and export — training start.
+    The build takes the CPU stand-ins itself: a module's fixture exports before any test's."""
     with pytest.MonkeyPatch.context() as patch:
+        cpu_stand_ins(patch)
         env, program = _build_case(case)
         program = _setup_case(case, env, program, patch)
+        commanded_ports = {proc.name: set(proc.commanded) for proc in program.deployment_plan}
         plan = export_deployment_plan(
             program.graph, program, program.deployment_plan, program.deployment_regions
         )
-    return Head(case, env, program, plan)
+        _, stated = program.warmup_returns["get_observations"]
+    return Head(case, env, program, plan, stated, commanded_ports)
 
 
 @pytest.fixture(scope="module", params=DEPLOY_CASES, ids=[case.id for case in DEPLOY_CASES])
@@ -132,18 +142,43 @@ def plan(ka_head: Head) -> dict[str, Any]:
 
 def _port_buffers(head: Head, process: str, direction: str) -> dict[str, torch.Tensor]:
     """Each declared port's training buffer, read off the live declaration (a Sourced port's is
-    its one wired source's; its string sources are runtime topics with no training buffer)."""
+    its one wired source's; its string sources are runtime topics with no training buffer). A
+    stand-in member never runs in training: its port's buffer is a frame of the camera record
+    of the port its output is named for (a camera source's output is its port)."""
     graph = head.program.graph
     (declared,) = (proc for proc in head.program.deployment_plan if proc.name == process)
-    buffers = {
-        port: graph.buffer(graph.ref_key(value.wired if isinstance(value, Sourced) else value))
-        for port, value in getattr(declared, direction).items()
-    }
+    stand_in_members = {name for scope in graph.stand_ins() for name in scope.members}
+    buffers = {}
+    for port, value in getattr(declared, direction).items():
+        key = graph.ref_key(value.wired if isinstance(value, Sourced) else value)
+        if key.partition(".")[0] in stand_in_members:
+            record = head.plan["camera_records"][key.rpartition(".")[2]]
+            buffers[port] = torch.empty(1, record["height"], record["width"], 3, dtype=torch.uint8)
+        else:
+            buffers[port] = graph.buffer(key)
     assert set(buffers) == set(head.plan["processes"][process][direction]), (process, direction)
     return buffers
 
 
 # ── c1: the export ────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in DEPLOY_CASES if "Foveated" in case.id], ids=lambda case: case.id
+)
+def test_export_builds_a_foveated_head_without_its_checkpoint(
+    case: TaskCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module's fixture exports before any test's stand-ins exist, so the export takes the
+    CPU stand-ins itself: it never reaches the loader that downloads the checkpoint."""
+
+    def refuse(weights: str, sensor: SamplingCoords, patch_size: int) -> None:
+        raise AssertionError(f"the CPU export loaded {weights}")
+
+    monkeypatch.setattr(frozen_vision_encoder, "load_foveated_dinov3", refuse)
+    head = _export(case)
+    assert head.plan["plan_digest"].startswith("v2:")
+    assert frozen_vision_encoder.load_foveated_dinov3 is refuse
 
 
 def test_export_stamps_declaration_digest_without_format_version(head: Head) -> None:
@@ -177,8 +212,9 @@ def test_every_registered_rig_resolves_recorded_cameras(head: Head) -> None:
         source = head.program.graph.ref(
             head.plan["processes"]["policy"]["inputs"][camera.port]
         ).node
-        assert (camera.height, camera.width) == (source.cfg.img_height, source.cfg.img_width)
+        size = (source.cfg.img_height, source.cfg.img_width)
         np_matrix = source.cfg.intrinsic_matrix
+        assert (camera.height, camera.width) == size
         assert camera.record["intrinsic_matrix"] == (
             None if np_matrix is None else [list(row) for row in np_matrix]
         )
@@ -190,7 +226,15 @@ def test_export_records_every_port_of_every_process(head: Head) -> None:
         head.case.deploy_ids
     )
     for name, proc in processes.items():
-        expected_keys = set(PROCESS_KEYS)
+        expected_keys: set[str] = set(PROCESS_KEYS)
+        if head.commanded_ports[name]:
+            expected_keys.add("commanded")
+            assert set(proc["commanded"]) == head.commanded_ports[name]
+            # Training states each choice set's identity itself; the plan must carry that one.
+            for port, block in proc["commanded"].items():
+                assert port in proc["inputs"], (name, port)
+                assert block["digest"] == choices_digest(block["choices"]), (name, port)
+                assert head.stated[block["stated_as"]].eq(block["digest"]).all(), (name, port)
         if PORT.ARM_SPEED_SCALE in proc["frozen_nominals"]:
             expected_keys.add("frozen_ranges")
             assert proc["frozen_ranges"] == {

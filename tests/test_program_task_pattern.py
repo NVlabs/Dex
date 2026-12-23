@@ -37,6 +37,7 @@ def test_every_registration_module_is_listed_once() -> None:
 # own family level need no entry.
 TASK_BUILDS_ON = {
     ("kuka_allegro/insertion/fmb", "kuka_allegro/cspace_reposing"),
+    ("rizon_sharpa/clutter_lift", "rizon_sharpa/lift"),
     ("rizon_sharpa/insertion", "rizon_sharpa/cspace_reposing"),
     ("rizon_sharpa/peg_lift", "rizon_sharpa/cspace_reposing"),
 }

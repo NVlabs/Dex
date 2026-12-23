@@ -22,6 +22,7 @@ Usage:
 from __future__ import annotations
 
 import hashlib
+import importlib
 import os
 import sys
 import tempfile
@@ -67,6 +68,10 @@ parser = train_parser()
 add_launcher_args(parser)
 add_camera_arg(parser)
 args_cli, extra_args = parser.parse_known_args()
+# An external task module may register the algorithm it trains with, which the
+# validation below looks up; such modules register without Kit.
+if args_cli.task_module:
+    importlib.import_module(args_cli.task_module)
 # Validate before registering the selected task in main().
 validate_train_args(args_cli, extra_args, parser)
 
@@ -250,7 +255,7 @@ def main(input_snapshot_dir: Path) -> None:
             device=f"cuda:{args_cli.gpu}" if args_cli.gpu is not None else None
         )
     else:
-        device = getattr(args_cli, "device", "cuda")
+        device = env_cfg.sim.device
         if device.startswith("cuda"):
             torch.cuda.set_device(device)
         dist_ctx = DistributedContext(device=device)

@@ -11,8 +11,10 @@ from dextrah.envs.kuka_allegro.lift.program_env_cfg import DextrahKukaAllegroLif
 from dextrah.newton.renderer_cfg import DextrahNewtonWarpRendererCfg
 from dextrah.nodes.scene.cloning import scene_global_paths
 from dextrah.nodes.scene.visual_randomization import (
+    NEWTON_TEXTURE_MAX_SIDE,
     VisualRandomizationNode,
     VisualRandomizationNodeCfg,
+    bounded_newton_texture,
 )
 from dextrah.nodes.scene.world import GroundPlaneNode
 
@@ -67,10 +69,35 @@ def test_installed_isaaclab_resolves_newton_renderer_class_path() -> None:
 def test_newton_partial_visual_randomization_can_be_rejected(cfg_cls, env_key):
     """The refusal names the env key that allows it, as the cfg family spells it."""
     cfg = cfg_cls(
-        allow_partial_newton=False, table_shader_subpath=TABLE_SHADER_SUBPATH, num_adr_increments=50
+        allow_partial_newton=False,
+        table_shader_subpath=TABLE_SHADER_SUBPATH,
+        num_adr_increments=50,
+        dome_light_per_env=False,
+        dome_light_texture_width_px=None,
     )
 
     with pytest.raises(ValueError, match=re.escape(env_key)):
+        cfg.validate_renderer("newton_warp", node_name="visual_randomization")
+
+
+def test_newton_names_the_dome_lights_illumination_as_what_it_cannot_show():
+    cfg = VisualRandomizationNodeCfg(
+        allow_partial_newton=False,
+        num_adr_increments=50,
+        dome_light_per_env=True,
+        dome_light_texture_width_px=None,
+        randomize_object_materials=False,
+        randomize_table_materials=False,
+        randomize_robot_materials=False,
+        table_shader_subpath=TABLE_SHADER_SUBPATH,
+    )
+
+    # The HDR, its rotation and its intensity show behind the scene; the light does not.
+    with pytest.raises(
+        ValueError,
+        match=r"cannot represent: dome-light illumination \(its HDR shows behind the scene "
+        r"only\)\. Newton only supports the dome-light HDR as a background",
+    ):
         cfg.validate_renderer("newton_warp", node_name="visual_randomization")
 
 
@@ -79,6 +106,8 @@ def test_newton_accepts_disabled_visual_randomization(cfg_cls):
     cfg = cfg_cls(
         num_adr_increments=50,
         randomize_dome_light=False,
+        dome_light_per_env=False,
+        dome_light_texture_width_px=None,
         randomize_sphere_light=False,
         randomize_object_materials=False,
         randomize_table_materials=False,
@@ -91,13 +120,19 @@ def test_newton_accepts_disabled_visual_randomization(cfg_cls):
 
 def test_rtx_accepts_full_visual_randomization():
     VisualRandomizationNodeCfg(
-        num_adr_increments=50, table_shader_subpath=TABLE_SHADER_SUBPATH
+        num_adr_increments=50,
+        table_shader_subpath=TABLE_SHADER_SUBPATH,
+        dome_light_per_env=False,
+        dome_light_texture_width_px=None,
     ).validate_renderer("isaac_rtx", node_name="visual_randomization")
 
 
 def test_newton_visible_shapes_are_grouped_by_world(monkeypatch):
     newton_mod = types.ModuleType("newton")
     newton_mod.ShapeFlags = SimpleNamespace(VISIBLE=1)
+    sensors_mod = types.ModuleType("newton.sensors")
+    sensors_mod.SensorCamera = SimpleNamespace(TextureData=object)
+    monkeypatch.setitem(sys.modules, "newton.sensors", sensors_mod)
     monkeypatch.setitem(sys.modules, "newton", newton_mod)
 
     model = SimpleNamespace(
@@ -142,13 +177,36 @@ def test_newton_texture_resources_are_cached_by_path(monkeypatch):
     node._newton_tex_cache = {}
     node._newton_load_texture = lambda path: np.zeros((2, 2, 4), dtype=np.uint8)
     node._newton_normalize_texture = lambda pixels, require_channels: pixels
-    node._newton_rc = SimpleNamespace(device="cuda:0")
+    node._newton_device = "cuda:0"
 
     first = node._newton_lookup_tex("texture.png")
     second = node._newton_lookup_tex("texture.png")
 
     assert first is second
     assert len(texture_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("size", "uploaded"),
+    [
+        ((2048, 4096), (512, 1024)),  # the long side comes down to the bound, the aspect stays
+        ((8192, 8192), (1024, 1024)),
+        ((1024, 1024), (1024, 1024)),  # at the bound: uploaded as loaded
+        ((300, 500), (300, 500)),
+    ],
+)
+def test_newton_texture_is_uploaded_no_larger_than_the_bound(size, uploaded):
+    """The renderer keeps every texture a reset draws on the GPU, uncompressed: the object
+    textures' 22.8 GiB at their own sizes."""
+    pixels = np.full((*size, 4), 100, dtype=np.uint8)
+
+    bounded = bounded_newton_texture(pixels)
+
+    assert NEWTON_TEXTURE_MAX_SIDE == 1024
+    assert bounded.shape == (*uploaded, 4) and bounded.dtype == np.uint8
+    assert (bounded == 100).all()
+    if size == uploaded:
+        assert bounded is pixels
 
 
 def test_newton_texture_slots_keep_repeats_independent_and_bounded(monkeypatch):
@@ -159,12 +217,9 @@ def test_newton_texture_slots_keep_repeats_independent_and_bounded(monkeypatch):
     class TextureData:
         pass
 
-    types_mod = types.ModuleType("newton._src.sensors.warp_raytrace.types")
-    types_mod.TextureData = TextureData
-    monkeypatch.setitem(sys.modules, "newton._src.sensors.warp_raytrace.types", types_mod)
-
     resources = {}
     node = object.__new__(VisualRandomizationNode)
+    node._newton_texture_type = TextureData
     node._newton_tex_list = []
     node._newton_shape_tex_slots = {}
     monkeypatch.setattr(
@@ -200,9 +255,12 @@ def test_ground_plane_subclasses_are_detected():
 def initialize_newton_texture_node(monkeypatch):
     newton_mod = types.ModuleType("newton")
     newton_mod.ShapeFlags = SimpleNamespace(VISIBLE=1)
-    texture_mod = types.ModuleType("newton._src.utils.texture")
+    texture_mod = types.ModuleType("newton.utils")
     texture_mod.load_texture = lambda path: path
     texture_mod.normalize_texture = lambda pixels, require_channels=True: pixels
+    sensors_mod = types.ModuleType("newton.sensors")
+    sensors_mod.SensorCamera = SimpleNamespace(TextureData=object)
+    monkeypatch.setitem(sys.modules, "newton.sensors", sensors_mod)
     monkeypatch.setitem(sys.modules, "newton", newton_mod)
     monkeypatch.setitem(sys.modules, texture_mod.__name__, texture_mod)
 
@@ -213,13 +271,15 @@ def initialize_newton_texture_node(monkeypatch):
             shape_flags=_Array([1, 1]),
             tri_indices=None,
         )
-        renderer.newton_sensor = SimpleNamespace(model=model, _Sensor__render_context=context)
+        # Newton's SensorCamera has a device and no model: the renderer's backend holds the model.
+        renderer.newton_sensor = SimpleNamespace(device=device)
+        renderer.backend = SimpleNamespace(model=model)
+        renderer.get_texture_data = lambda: (list(context.textures), context.ids.copy())
         node = object.__new__(VisualRandomizationNode)
-        sensor = SimpleNamespace(_renderer=renderer)
         monkeypatch.setattr(
             node,
             "_camera",
-            SimpleNamespace(sensor=sensor, cfg=SimpleNamespace(name="left")),
+            SimpleNamespace(cfg=SimpleNamespace(name="left", renderer_cfg="newton")),
             raising=False,
         )
         node._dx = SimpleNamespace(
@@ -234,6 +294,7 @@ def initialize_newton_texture_node(monkeypatch):
             scene=SimpleNamespace(sensors={"tiled_camera": SimpleNamespace(_renderer=renderer)}),
             sim=SimpleNamespace(
                 device=device,
+                get_or_create_backend=lambda cfg: renderer,
                 cfg=SimpleNamespace(physics=physics_cfg),
             ),
         )
@@ -249,9 +310,7 @@ def test_newton_texture_commit_uses_renderer_graph_owner(
     initialize_newton_texture_node, textures_changed
 ):
     calls = []
-    context = SimpleNamespace(
-        shape_texture_ids=_Array([-1, -1]), _Context__texture_data=[object(), object()]
-    )
+    context = SimpleNamespace(ids=np.array([-1, -1]), textures=[object(), object()])
     renderer = SimpleNamespace(
         update_texture_data=lambda descriptors, ids: calls.append((descriptors, ids))
     )
@@ -269,7 +328,7 @@ def test_newton_texture_commit_propagates_renderer_owner_error(initialize_newton
     def reject_update(descriptors, ids):
         raise RuntimeError("renderer rejected texture update")
 
-    context = SimpleNamespace(shape_texture_ids=_Array([-1, -1]), _Context__texture_data=[object()])
+    context = SimpleNamespace(ids=np.array([-1, -1]), textures=[object()])
     node = initialize_newton_texture_node(
         SimpleNamespace(update_texture_data=reject_update), context
     )
@@ -278,106 +337,32 @@ def test_newton_texture_commit_propagates_renderer_owner_error(initialize_newton
         node._newton_commit_textures(np.array([0], dtype=np.int32), True)
 
 
-@pytest.mark.parametrize("textures_changed", [False, True])
-@pytest.mark.parametrize("physics_capture", [False, True, None])
-def test_stock_newton_texture_commit_keeps_original_allocation_behavior(
-    monkeypatch, initialize_newton_texture_node, textures_changed, physics_capture
+@pytest.mark.parametrize("camera_capture", [False, True])
+def test_stock_newton_texture_commit_requires_owner_api(
+    initialize_newton_texture_node, camera_capture
 ):
-    import builtins
-
-    calls = []
-    arrays = []
-    texture_type = object()
-    id_type = object()
-    old_textures, old_ids = object(), _Array([-1, -1])
-    context = SimpleNamespace(
-        texture_data=old_textures,
-        shape_texture_ids=old_ids,
-        device="cpu",
-        _Context__texture_data=[object(), object()],
-    )
-
-    def make_array(values, *, dtype, device):
-        calls.append((values, dtype, device))
-        array = SimpleNamespace(values=list(values), dtype=dtype, device=device)
-        arrays.append(array)
-        return array
-
-    warp_mod = types.ModuleType("warp")
-    warp_mod.array = make_array
-    warp_mod.int32 = id_type
-    monkeypatch.setitem(sys.modules, "warp", warp_mod)
-    types_mod = types.ModuleType("newton._src.sensors.warp_raytrace.types")
-    types_mod.TextureData = texture_type
-    monkeypatch.setitem(sys.modules, types_mod.__name__, types_mod)
-    original_import = builtins.__import__
-
-    def import_without_native_extension(name, *args, **kwargs):
-        if name == "isaaclab_newton" or name.startswith("isaaclab_newton."):
-            raise AssertionError("Stock texture updates must not require native extension APIs")
-        return original_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", import_without_native_extension)
-    node = initialize_newton_texture_node(
-        SimpleNamespace(camera_graph_capturable=False),
-        context,
-        device="cuda:0",
-        physics_capture=physics_capture,
-    )
-    ids = np.array([1, 0, -1], dtype=np.int32)
-
-    node._newton_commit_textures(ids, textures_changed)
-
-    assert len(arrays) == (2 if textures_changed else 1)
-    if textures_changed:
-        assert calls[0][0] is node._newton_tex_list
-        assert calls[0][1:] == (texture_type, "cpu")
-        assert context.texture_data is arrays[0]
-    else:
-        assert context.texture_data is old_textures
-    assert calls[-1][0] is ids
-    assert calls[-1][1:] == (id_type, "cpu")
-    assert context.shape_texture_ids is arrays[-1]
-    assert context.shape_texture_ids is not old_ids
-    np.testing.assert_array_equal(context.shape_texture_ids.values, ids)
+    context = SimpleNamespace(ids=np.array([-1, -1]), textures=[])
+    with pytest.raises(RuntimeError, match="dependency texture patch"):
+        initialize_newton_texture_node(
+            SimpleNamespace(camera_graph_capturable=camera_capture), context
+        )
 
 
-@pytest.mark.parametrize("has_update", [False, True])
-def test_newton_texture_update_capability_is_resolved_once(
-    monkeypatch, initialize_newton_texture_node, has_update
-):
+def test_newton_texture_update_capability_is_resolved_once(initialize_newton_texture_node):
     lookups = []
     updates = []
 
     class Renderer:
-        camera_graph_capturable = False
-
         @property
         def update_texture_data(self):
             lookups.append("update_texture_data")
-            if not has_update:
-                raise AttributeError("Stock renderer has no texture update API")
             return lambda descriptors, ids: updates.append((descriptors, ids))
 
-    warp_mod = types.ModuleType("warp")
-    warp_mod.array = lambda values, **kwargs: list(values)
-    warp_mod.int32 = np.int32
-    monkeypatch.setitem(sys.modules, "warp", warp_mod)
-    types_mod = types.ModuleType("newton._src.sensors.warp_raytrace.types")
-    types_mod.TextureData = object()
-    monkeypatch.setitem(sys.modules, types_mod.__name__, types_mod)
-    context = SimpleNamespace(
-        shape_texture_ids=_Array([-1, -1]),
-        texture_data=object(),
-        device="cpu",
-        _Context__texture_data=[object()],
-    )
+    context = SimpleNamespace(ids=np.array([-1, -1]), textures=[object()])
     node = initialize_newton_texture_node(Renderer(), context)
     assert lookups == ["update_texture_data"]
-
     for textures_changed in (False, True, False):
         node._ensure_newton_adr_initialized()
         node._newton_commit_textures(np.array([0, -1], dtype=np.int32), textures_changed)
-
     assert lookups == ["update_texture_data"]
-    assert len(updates) == (3 if has_update else 0)
+    assert len(updates) == 3

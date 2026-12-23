@@ -52,6 +52,12 @@ class RobotRig:
         renderer_type: the env's renderer (``scene_renderer_type``), None = headless.
         joint_rand_lower / joint_rand_upper: per-joint reset bounds, or None.
         sim_io: the articulation's ``sim_io``; None = the real sim.
+        dome_light_per_env: the env cfg's choice of one dome light per env over the one every
+            env shares. Needs OVRTX or Newton's Warp renderer.
+        ground_visible: False authors the rig's gray ground as a collider that draws nothing,
+            for a task whose cameras render RGB (``camera_rig.renders_rgb``): they see the dome
+            light where the ground would be. Authored so, since Newton's renderer fixes the
+            shapes it draws when its model is built.
     """
 
     def __init__(
@@ -65,10 +71,22 @@ class RobotRig:
         renderer_type: str | None,
         joint_rand_lower: list[float] | None,
         joint_rand_upper: list[float] | None,
+        ground_visible: bool,
         sim_io: ArticulationSim | None = None,
+        dome_light_per_env: bool = False,
     ) -> None:
-        self.ground = GroundPlaneNodeCfg().make(env)
-        self.lighting = LightingNodeCfg().make(env)
+        if dome_light_per_env and renderer_type not in ("ovrtx", "newton_warp"):
+            raise ValueError(
+                "dome_light_per_env needs renderer=ovrtx, which keeps a dome light to its "
+                "env, or renderer=newton_renderer, which shows each env's own behind its "
+                f"scene; the renderer is {renderer_type!r}."
+            )
+        self.ground = GroundPlaneNodeCfg(visible=ground_visible).make(env)
+        # Newton's renderer reads no USD light: its dome light per env is the visual
+        # randomization's draw alone, and the rig authors the one shared light.
+        self.lighting = LightingNodeCfg(
+            dome_per_env=dome_light_per_env and renderer_type == "ovrtx"
+        ).make(env)
         self.articulation = ArticulationSourceNodeCfg(
             reset_robots_on_first_only=reset_robots_on_first_only,
             robot_cfg=robot_cfg,

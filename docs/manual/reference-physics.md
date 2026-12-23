@@ -126,6 +126,54 @@ projection with these experimental renderers; Isaac RTX retains measured
 intrinsics. Wrist cameras still require Isaac RTX. Newton Warp has limited
 lighting and PBR randomization compared with Isaac RTX.
 
+## Dome light
+
+A run has the rig's gray ground and its one dome light, shared by every env. A task whose cameras render RGB (the RGB students and
+the clutter lift's two camera tasks) draws no ground on any renderer, so its cameras see the dome
+light there too, and re-draws that light's HDR texture, turn and intensity at any env's
+reset. An RTX renderer lights the scene with it. Newton's Warp renderer reads no
+USD light: it shows the same draw behind the scene, where a camera's ray hits nothing, and
+lights the scene with its own directional light, so the scene's shading does not follow the
+draw.
+
+`env.dome_light_per_env=true` gives each env of the clutter lift its own dome light, which
+surrounds that env alone and is re-drawn at that env's reset. It needs `renderer=ovrtx`,
+which keeps a dome light to its env, or `renderer=newton_renderer`, which shows each env's
+own draw behind its scene; it is refused under Isaac RTX.
+
+Under OVRTX each dome light holds its own copy of its HDR texture,
+and its memory follows the texture's pixel count: with the pinned 4096x2048 textures that is
+about 37 MiB of GPU memory per env (35 GiB at 624 envs and 46 GiB at 936, against 13 GiB at
+624 with the shared light), and the renderer crashed loading 1,248 envs on a 96 GiB GPU. A
+step takes about 4% longer than with the shared light. With the env's sphere light it is
+two lights per env, and the build refuses 8,192 envs or more.
+
+`env.dome_light_texture_width_px` draws the dome-light textures of the clutter lift's camera
+tasks resampled down to that width, their aspect kept, so each env's own dome light fits the
+recipe's env count. For the foveated task's 1,248 envs under OVRTX, against 18 GiB with the
+shared light:
+
+| Width | Per env | 1,248 envs |
+|---|---|---|
+| 1024 | 3 MiB | 22 GiB |
+| 2048 | 12.5 MiB | 33 GiB |
+| pinned (4096) | 37 MiB | crashed loading |
+
+A step takes what it does with the shared light (252 to 269 ms against 267 ms). A
+2048-wide texture has a pixel every 0.18 degrees and a 1024-wide one every 0.35; the lab
+backdrop's panoramas, 1774 wide, have one every 0.2. The resampled textures are derived once
+per machine from the pinned ones, into `$XDG_CACHE_HOME/dextrah/dome_light_textures`
+(`~/.cache` when unset; 84 MB at 1024 wide), and none is uploaded. The width applies to the
+shared light too, must be narrower than the pinned textures, and is refused with the lab
+backdrop, which has no dome-light texture to draw.
+
+Newton's Warp renderer holds each HDR texture once, whatever the env count, and each env
+names the one it shows, so its memory follows the texture count: the 24 textures take
+1.5 GiB as pinned and 0.1 GiB at 1024 wide. At 1,248 envs with a dome light per env a step
+takes 84 ms and the GPU holds 9.0 GiB as pinned (86 ms and 7.6 GiB at 1024 wide), against
+82 ms and 7.5 GiB with the dome light's draw off. Its intensity scales the texture so that
+the background is as bright as OVRTX shows the same draw (within a quarter for most envs).
+
 ## Newton reposing recipes
 
 ### Newton reposing prerequisite

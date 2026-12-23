@@ -37,6 +37,7 @@ from dextrah.geometry.transforms import (
 )
 from dextrah.nodes.delay import CameraDelayNodeCfg, check_delay_ranges, ring_capacity
 from dextrah.nodes.scene.camera import (
+    MOUNT_JITTER_MODES,
     CameraSourceNode,
     CameraSourceNodeCfg,
     camera_collision_specs,
@@ -44,7 +45,7 @@ from dextrah.nodes.scene.camera import (
 from dextrah.program.contract import camera_node, depth_port, mask_port, raw_image_port
 from dextrah.robots import robot_cell
 from dextrah.robots.cell import FixedCameraCfg, MountedCameraCfg
-from dextrah.sensors.camera import PinholeLens, fixed_camera_intrinsics
+from dextrah.sensors.camera import CameraRecord, PinholeLens, fixed_camera_intrinsics
 from dextrah.sensors.camera_params import (
     camera_in_camera,
     fixed_camera_params,
@@ -141,10 +142,15 @@ class CameraStreamCfg:
     depth_clip_far: float = MISSING
     # Explicit background-mask choice, independent of the policy's image modalities.
     mask: NoCameraMaskCfg | DepthCameraMaskCfg = MISSING
-    # pose randomization bounds (on reset, in the parent's frame)
+    # pose randomization bounds (on reset, in the frame mount_jitter names)
     rand_rot_range_deg: float = MISSING
-    # Symmetric reset translation-jitter bound per axis in the parent frame.
+    # Symmetric reset translation-jitter bound per axis, in the frame mount_jitter names.
     rand_pos_range_m: float = MISSING
+    # how a reset draws the mount within those bounds (``CameraSourceNode``): "parent_euler"
+    # (every fixed and mounted camera's: Euler offsets and a shift in the parent frame) |
+    # "env_fixed_axes" (the foveated training camera's: roll, pitch and yaw about the env
+    # frame's fixed axes and a shift along them; a base-parented stream only)
+    mount_jitter: str = MISSING
     # the frame's age when the policy reads it (``dextrah.nodes.delay``): whole control steps (lo, hi)
     # and a sub-step fraction (lo, hi) in [0, 1), each drawn per env at reset; a pair's later
     # stream states its partner's values (the pair shares one delay)
@@ -168,6 +174,18 @@ class CameraStreamCfg:
             )
         if isinstance(self.parent, CameraStreamParentCfg):
             self.parent.validate_config()
+        if self.mount_jitter not in MOUNT_JITTER_MODES:
+            raise ValueError(
+                f"CameraStreamCfg.mount_jitter {self.mount_jitter!r} not recognized; "
+                f"expected one of {MOUNT_JITTER_MODES}"
+            )
+        if self.mount_jitter == "env_fixed_axes" and not isinstance(
+            self.parent, RobotBaseCameraParentCfg
+        ):
+            raise ValueError(
+                "CameraStreamCfg.mount_jitter 'env_fixed_axes' jitters a camera fixed in the "
+                f"robot base frame; this stream's parent is a {type(self.parent).__name__}"
+            )
         if isinstance(self.mask, DepthCameraMaskCfg):
             self.mask.validate_config()
         elif not isinstance(self.mask, NoCameraMaskCfg):
@@ -230,6 +248,11 @@ def _check_rig(
                 raise ValueError(
                     f"camera stream {name!r}: parent {parent_name!r} is not world-parented; a "
                     "camera's parent camera is fixed in the robot base frame"
+                )
+            if parent.mount_jitter == "env_fixed_axes":
+                raise ValueError(
+                    f"camera stream {name!r}: parent {parent_name!r} draws an 'env_fixed_axes' "
+                    "mount, which keeps no world pose for a camera to compose on"
                 )
         if stream.pair_with is not None:
             partner = stream.pair_with
@@ -296,6 +319,31 @@ class ResolvedCameraRig:
         fabric eager; a build with only unrendered mounts adds their boxes and keeps the
         captured fabric."""
         return {"camera_collisions": self.collision_specs, "eager": bool(self.streams)}
+
+    def camera_record(self, name: str) -> CameraRecord:
+        """The deployment plan's record of the RGB stream ``name``: the cell camera it renders,
+        its nominal pose and the projection its source renders at its render size."""
+        stream, cfg = self.streams[name], self.source_cfgs[name]
+        link, pos, quat = self.nominal_poses[name]
+        return CameraRecord(
+            stream=name,
+            cell_camera=stream.camera,
+            mounted=link is not None,
+            link=link,
+            pos=list(pos),
+            quat_xyzw=list(quat),
+            height=cfg.img_height,
+            width=cfg.img_width,
+            intrinsic_matrix=None
+            if cfg.intrinsic_matrix is None
+            else [list(row) for row in cfg.intrinsic_matrix],
+            intrinsics_source_resolution=None
+            if cfg.intrinsics_source_resolution is None
+            else list(cfg.intrinsics_source_resolution),
+            focal_length_mm=cfg.focal_length_mm,
+            horizontal_aperture_mm=cfg.horizontal_aperture_mm,
+            **cfg.lens.record_fields(),
+        )
 
     def make_cameras(
         self,
@@ -455,9 +503,17 @@ def resolve_camera_rig(
             flip=stream.flip,
             rand_rot_range_deg=stream.rand_rot_range_deg,
             rand_pos_range_m=stream.rand_pos_range_m,
+            mount_jitter=stream.mount_jitter,
             renderer_cfg=renderer_cfg,
         )
     return ResolvedCameraRig(cameras, cfgs, poses, mount_poses, renderer_cfg)
+
+
+def renders_rgb(cameras: dict[str, CameraStreamCfg]) -> bool:
+    """Whether a declared stream renders RGB. Such a task re-draws its scene's look at reset
+    (``Vision``'s visual randomization) and its rig draws no ground, so its cameras see the
+    dome light there; a depth-only rig reads geometry and keeps both as they are."""
+    return any("rgb" in stream.data_types for stream in cameras.values())
 
 
 def stream_frames(name: str, stream: CameraStreamCfg) -> tuple[str, ...]:

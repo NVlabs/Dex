@@ -111,11 +111,12 @@ def _randomizer_cfg(**overrides: bool | str) -> VisualRandomizationNodeCfg:
     values: dict[str, bool | str | int] = dict(
         num_adr_increments=50,
         randomize_dome_light=False,
+        dome_light_per_env=False,
+        dome_light_texture_width_px=None,
         randomize_sphere_light=False,
         randomize_object_materials=False,
         randomize_table_materials=False,
         randomize_robot_materials=False,
-        hide_ground_plane=False,
         texture_curriculum_full_from_start=True,
         table_shader_subpath=RIZON_SHARPA_CELL.world.table_shader_subpath,
     )
@@ -333,7 +334,7 @@ def test_vision_build_enforces_the_newton_capability_gate(allow_partial: bool) -
                 RIZON_SHARPA_CELL.profile_cfg.name,
                 {"left": RS_LEFT_CAMERA},
                 fabric_camera_mounts=(),
-                renderer_cfg=DextrahRendererCfg().newton_renderer,
+                renderer_cfg=DextrahRendererCfg().newton_warp,
             ),
             articulation=None,
             allow_partial_newton=allow_partial,

@@ -26,10 +26,12 @@ PROGRAM_ENV_ENTRY_POINT = "dextrah.envs.dex_program_env:DexProgramEnv"
 
 class AgentKey(enum.Enum):
     """The gym kwarg dex-rl reads a task's agent yaml from (``dex_rl.utils.dex_rl_cfg``); a
-    DAgger run reads the DAgger key first and falls back to the PPO one."""
+    DAgger run reads the DAgger key first and falls back to the PPO one, and any other
+    algorithm reads ``dex_rl_<algorithm>_entry_point_cfg``."""
 
     PPO = "dex_rl_entry_point_cfg"
     DAGGER = "dex_rl_dagger_entry_point_cfg"
+    FOVEATED_PPO = "dex_rl_foveated_ppo_entry_point_cfg"
 
 
 @dataclass(frozen=True)

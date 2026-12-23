@@ -5,10 +5,11 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 import gymnasium as gym
 import isaaclab.app
+import isaaclab_isaacsim.app
 import pytest
 import torch
 from dex_rl.config import TrainingRunConfig
@@ -20,10 +21,10 @@ from isaaclab.physics import PhysxAutoCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
 from isaaclab.utils import configclass
+from isaaclab_isaacsim.physics import PhysxCfg
+from isaaclab_isaacsim.renderers import IsaacRtxRendererCfg
 from isaaclab_newton.physics import KaminoPADMMSolverCfg, NewtonCfg
 from isaaclab_ov.physics import OvPhysxCfg
-from isaaclab_physx.physics import PhysxCfg
-from isaaclab_physx.renderers import IsaacRtxRendererCfg
 from isaaclab_tasks.utils import PresetCfg
 from isaaclab_tasks.utils.presets import MultiBackendRendererCfg
 
@@ -105,14 +106,16 @@ def task(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Task]:
     kit_api = ModuleType("external_test_kit_api")
     kit_api.get_context = lambda: events.append("kit_api")
 
-    def start_kit(args: dict[str, object]) -> SimpleNamespace:
-        events.append("kit_started")
-        monkeypatch.setitem(sys.modules, kit_api.__name__, kit_api)
-        return SimpleNamespace(
-            app=SimpleNamespace(close=lambda **kwargs: events.append("kit_closed"))
-        )
+    class KitLauncher(isaaclab_isaacsim.app.KitLauncher):
+        def __init__(self, args: dict[str, object]) -> None:
+            self.device = "cpu"
+            events.append("kit_started")
+            monkeypatch.setitem(sys.modules, kit_api.__name__, kit_api)
 
-    monkeypatch.setitem(isaaclab.app.__dict__, "AppLauncher", start_kit)
+        def close(self, exit_code: int = 0) -> None:
+            events.append("kit_closed")
+
+    monkeypatch.setattr(isaaclab_isaacsim.app, "KitLauncher", KitLauncher)
 
     def restart(executable: str, argv: list[str], environment: dict[str, str]) -> None:
         assert "finalized" not in events, "Kit-dependent finalization ran before startup"
@@ -122,10 +125,14 @@ def task(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Task]:
     monkeypatch.setattr("dextrah.training.simulation_runtime.os.execvpe", restart)
 
     @contextmanager
-    def launch(cfg: DirectRLEnvCfg, args: dict[str, object]) -> Iterator[None]:
+    def launch(cfg: DirectRLEnvCfg | None, args: dict[str, object]) -> Iterator[None]:
+        if cfg is None:
+            with launch_public_simulation(cfg, args):
+                yield
+            return
         assert cfg.finalized
-        scan = isaaclab.app.scan(cfg, args)
-        assert (scan.needs_kit or args.get("require_kit", False)) == ("kit_started" in events)
+        _, kit_sources = isaaclab.app.validate_launch(cfg, args)
+        assert bool(kit_sources) == ("kit_started" in events)
         events.append("launched")
         yield
         events.append("closed")
@@ -458,7 +465,8 @@ def test_native_external_config_without_dextrah_renderer_metadata(
 
     @contextmanager
     def launch(config: DirectRLEnvCfg, args: dict[str, object]) -> Iterator[None]:
-        assert not isaaclab.app.scan(config, args).needs_kit
+        _, kit_sources = isaaclab.app.validate_launch(config, args)
+        assert not kit_sources
         launched.append(config)
         yield
 

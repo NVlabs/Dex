@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
@@ -108,7 +109,7 @@ def camera_env() -> SimpleNamespace:
 def make_camera(
     env: SimpleNamespace | DexProgramEnv, tick: Tick, *, mounted: bool
 ) -> tuple[CameraSourceNode, Sensor, torch.Tensor | None]:
-    fields = dict(
+    fields: dict[str, Any] = dict(
         data_types=("rgb",),
         img_width=2,
         img_height=2,
@@ -119,6 +120,7 @@ def make_camera(
         renderer_cfg=None,
         rand_rot_range_deg=0.0,
         rand_pos_range_m=0.0,
+        mount_jitter="parent_euler",
         intrinsic_matrix=None,
         intrinsics_source_resolution=None,
         lens=PinholeLens(),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import torch
 from dex_tensors.engine import NodeCfg, OutTensor, Ref
 
 from dextrah.program.bases import ComputeNode, require_cfg
@@ -173,9 +174,34 @@ class OutOfBoundsNodeCfg(NodeCfg):
             require_cfg(self, "x_min", "x_max", "y_min", "y_max")
 
 
+class NonFiniteStateNode(ComputeNode):
+    """``non_finite`` (N,) bool: the env holds a NaN or an infinity in one of ``states``,
+    each ``(N, ...)``.
+
+    MuJoCo Warp does not reset a world whose solve diverged: its joints and bodies stay NaN.
+    Every comparison with NaN is false, so no bounds or region check ends that episode, and it
+    runs to its timeout. A task terminates on this flag instead."""
+
+    def __init__(self, cfg: NonFiniteStateNodeCfg, *, states: list[Ref]) -> None:
+        self.states = states
+        self.non_finite = OutTensor()
+
+    def compute(self) -> None:
+        finite = torch.isfinite(self.states[0]).flatten(1).all(dim=1)
+        for state in self.states[1:]:
+            finite = finite & torch.isfinite(state).flatten(1).all(dim=1)
+        self.non_finite = ~finite
+
+
+@dataclass(kw_only=True)
+class NonFiniteStateNodeCfg(NodeCfg):
+    class_type = NonFiniteStateNode
+
+
 class TerminationAggregatorNode(ComputeNode):
     """``terminated`` = out of bounds | the task's failure flag (a TERMINAL
-    failure: no value bootstrap);
+    failure: no value bootstrap) | a non-finite world (``NonFiniteStateNode``:
+    there is no state to bootstrap from);
     ``truncated`` = timeout | success (when configured)."""
 
     def __init__(
@@ -186,11 +212,13 @@ class TerminationAggregatorNode(ComputeNode):
         episode_timeout: Ref,
         success_truncated: Ref | None = None,
         failure: Ref | None = None,
+        non_finite: Ref | None = None,
     ) -> None:
         self.out_of_bounds = out_of_bounds
         self.episode_timeout = episode_timeout
         self.success_truncated = success_truncated
         self.failure = failure
+        self.non_finite = non_finite
         self.terminated = OutTensor()
         self.truncated = OutTensor()
 
@@ -198,6 +226,8 @@ class TerminationAggregatorNode(ComputeNode):
         terminated = self.out_of_bounds
         if self.failure is not None:
             terminated = terminated | self.failure
+        if self.non_finite is not None:
+            terminated = terminated | self.non_finite
         self.terminated = terminated
         truncated = self.episode_timeout
         if self.success_truncated is not None and self.cfg.truncate_on_success:

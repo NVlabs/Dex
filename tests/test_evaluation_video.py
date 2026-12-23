@@ -41,7 +41,7 @@ class _ViewportEnv:
         self.sim = _SimulationContext()
         self.sim.visualizers = [
             SimpleNamespace(
-                cfg=SimpleNamespace(visualizer_type="kit"),
+                cfg=SimpleNamespace(backend=SimpleNamespace(visualizer_type="kit")),
                 render_rgb_array=self.capture_rgb,
                 set_camera_view=self.sim.set_camera_view,
             )
@@ -473,8 +473,7 @@ def test_apply_viewport_config_overrides_only_declared_fields(visualizer_cfgs) -
     assert viewer.env_index == 2
     assert viewer.eye == (2.0, 1.0, 0.5)
     assert viewer.lookat == (0.0, 0.0, 0.0)
-    assert env_cfg.sim.visualizer_cfgs[0].window_width == 640
-    assert env_cfg.sim.visualizer_cfgs[0].window_height == 360
+    assert env_cfg.sim.visualizer_cfgs[0].window.size == (640, 360)
 
 
 def test_apply_viewport_config_rejects_out_of_range_env() -> None:

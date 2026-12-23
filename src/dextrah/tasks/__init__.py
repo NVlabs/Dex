@@ -48,10 +48,14 @@ Importing this package registers the builders (lift, lift_distill,
 insertion, cspace_reposing and their students) as a side effect — that is
 the boot path; a snapshot load re-registers the same names from the
 snapshot modules. The Droid lift's builders, droid_lift and droid_lift_distill,
-register the same way.
+register the same way, and so do the clutter lift's, clutter_lift, foveated_clutter_lift and
+fixed_camera_clutter_lift, and the two camera tasks' with touch.
 """
 
 from . import insertion as _insertion  # noqa: F401  (insertion and its students)
 from . import lift as _lift  # noqa: F401  (registers lift and its students)
 from . import cspace_reposing as _cspace_reposing  # noqa: F401  (cspace_reposing, its students)
 from . import droid_lift as _droid_lift  # noqa: F401  (registers droid_lift and its student)
+from . import clutter_lift as _clutter_lift  # noqa: F401  (registers clutter_lift)
+from . import foveated_clutter_lift as _foveated_clutter_lift  # noqa: F401  (its foveated task)
+from . import fixed_camera_clutter_lift as _fixed_camera_clutter_lift  # noqa: F401  (its fixed-camera task)

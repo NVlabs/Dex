@@ -31,8 +31,10 @@ import gymnasium as gym
 import pytest
 from dex_rl.utils.dex_rl_cfg import apply_overrides, load_dex_rl_cfg
 from neural_blocks.utils.yaml_load import load_yaml
+from omegaconf import OmegaConf
 
 import dextrah.envs
+from dextrah.assets.tree_paths import RIZON_SHARPA_TACTILE_TREE
 from dextrah.assets.trees import fabrics_tree_pins, run_trees
 from dextrah.compat.isaaclab_cfg import resolve_presets
 from dextrah.deployment.checkpoint_metadata import CheckpointMetadata, sidecar_path
@@ -51,6 +53,14 @@ from dextrah.envs.kuka_allegro.lift.obs_layouts import (
 )
 from dextrah.envs.physics_cfg import DextrahPhysicsCfg
 from dextrah.envs.program_env_cfg import ProgramEnvCfg, validate_program_cfg
+from dextrah.envs.rizon_sharpa.clutter_lift.obs_layouts import (
+    LAYOUT_NUM_OBJECTS,
+    rs_clutter_teacher,
+    rs_fixed_camera_clutter_student,
+    rs_foveated_clutter_student,
+    rs_tactile_fixed_camera_clutter_student,
+    rs_tactile_foveated_clutter_student,
+)
 from dextrah.envs.rizon_sharpa.cspace_reposing.obs_layouts import (
     RS_REPOSING_TEACHER,
 )
@@ -134,6 +144,32 @@ KA_PINS = {
 # from scratch. The RS reposing PBT recipes train the trimmed reposing teacher.
 RS_PINS = {
     "rizon_sharpa_lift_teacher": ("Dextrah-RizonSharpa-Lift-Program", RS_LIFT_TEACHER, None),
+    # The clutter lift's state teacher and its two camera tasks, each trained with PPO.
+    "rizon_sharpa_clutter_lift_teacher": (
+        "Dextrah-RizonSharpa-ClutterLift-Program",
+        rs_clutter_teacher(LAYOUT_NUM_OBJECTS),
+        None,
+    ),
+    "rizon_sharpa_clutter_lift_foveated_ppo": (
+        "Dextrah-RizonSharpa-FoveatedClutterLift-Program",
+        rs_foveated_clutter_student(LAYOUT_NUM_OBJECTS),
+        None,
+    ),
+    "rizon_sharpa_clutter_lift_fixed_camera_ppo": (
+        "Dextrah-RizonSharpa-FixedCameraClutterLift-Program",
+        rs_fixed_camera_clutter_student(LAYOUT_NUM_OBJECTS),
+        None,
+    ),
+    "rizon_sharpa_clutter_lift_tactile_foveated_ppo": (
+        "Dextrah-RizonSharpa-TactileFoveatedClutterLift-Program",
+        rs_tactile_foveated_clutter_student(LAYOUT_NUM_OBJECTS),
+        None,
+    ),
+    "rizon_sharpa_clutter_lift_tactile_fixed_camera_ppo": (
+        "Dextrah-RizonSharpa-TactileFixedCameraClutterLift-Program",
+        rs_tactile_fixed_camera_clutter_student(LAYOUT_NUM_OBJECTS),
+        None,
+    ),
     "rizon_sharpa_lift_distill_stereo": (
         "Dextrah-RizonSharpa-Lift-Distill-Program",
         rs_lift_student(("left", "right")),
@@ -497,8 +533,12 @@ def test_a_dagger_stage_trains_with_its_curriculum_frozen(path: Path, tmp_path: 
 
 def _ignore_keys(agent: dict) -> list[str]:
     """The normalizer's ignore keys as dex-rl reads them: absent is none
-    (``dex_rl/utils/normalization.py``, ``obs.get("ignore_keys", [])``)."""
-    return agent["algo_cfg"]["normalization"]["obs"].get("ignore_keys", [])
+    (``dex_rl/utils/normalization.py``, ``obs.get("ignore_keys", [])``), and a reference to
+    another key of the yaml is that key's value (dex-rl resolves ``algo_cfg`` whole)."""
+    keys = OmegaConf.select(
+        OmegaConf.create(agent), "algo_cfg.normalization.obs.ignore_keys", default=[]
+    )
+    return list(keys)
 
 
 @pytest.mark.parametrize("path", RECIPES, ids=_recipe_id)
@@ -604,6 +644,55 @@ def test_agent_yaml_mirrors_its_layout(label: str) -> None:
         )
 
 
+# The clutter lifts' recipes with touch, each beside the camera recipe it adds touch to.
+TACTILE_TWINS = {
+    "rizon_sharpa_clutter_lift_tactile_foveated_ppo": "rizon_sharpa_clutter_lift_foveated_ppo",
+    "rizon_sharpa_clutter_lift_tactile_fixed_camera_ppo": (
+        "rizon_sharpa_clutter_lift_fixed_camera_ppo"
+    ),
+}
+TACTILE_CHANNELS = ["sharpa_tactile_deform", "sharpa_tactile_anchor_xyz"]
+
+
+@pytest.mark.parametrize("stem", sorted(TACTILE_TWINS))
+def test_tactile_clutter_recipe_is_its_camera_recipe_with_touch(stem: str) -> None:
+    """The run differs in the task, the tactile maps' tree and the agent yaml alone, and the
+    agent yaml in the tactile channels, their encoder and the columns it adds to the recurrent
+    encoder."""
+    tactile, camera = (
+        _recipe(recipe_path(f"{name}.yaml")).single_stage for name in (stem, TACTILE_TWINS[stem])
+    )
+    assert _diff(tactile.assets, camera.assets) == {RIZON_SHARPA_TACTILE_TREE}
+    assert tactile.hydra_args == camera.hydra_args
+    assert _diff(tactile.cli_args, camera.cli_args) == {"task", "config_path", "experiment_name"}
+
+    agent, base = _pristine_agent_yaml(tactile), _pristine_agent_yaml(camera)
+    assert _diff(agent, base) == {"obs_normalization_ignore_keys", "policy", "obs_groups"}
+    ignore_keys = "obs_normalization_ignore_keys"
+    assert agent[ignore_keys] == base[ignore_keys] + TACTILE_CHANNELS
+    assert agent["algo_cfg"]["normalization"]["obs"]["ignore_keys"] == f"${{{ignore_keys}}}"
+    assert agent["obs_groups"] == {
+        **base["obs_groups"],
+        "obs": base["obs_groups"]["obs"] + TACTILE_CHANNELS,
+    }
+    policy, base_policy = agent["policy"], base["policy"]
+    assert _diff(policy, base_policy) == {"obs_specs", "graph"}
+    assert list(policy["obs_specs"]) == list(base_policy["obs_specs"]) + TACTILE_CHANNELS
+    graph, base_graph = policy["graph"], base_policy["graph"]
+    assert _diff(graph, base_graph) == {"tactile_encoder", "concat_obs", "encoder"}
+    assert "tactile_encoder" not in base_graph
+    encoder = graph["tactile_encoder"]
+    assert encoder["inputs"] == dict(zip(("tactile", "anchor"), TACTILE_CHANNELS))
+    assert _diff(graph["concat_obs"], base_graph["concat_obs"]) == {"inputs"}
+    assert graph["concat_obs"]["inputs"] == [
+        *base_graph["concat_obs"]["inputs"],
+        encoder["outputs"]["embedding"],
+    ]
+    assert _diff(graph["encoder"], base_graph["encoder"]) == {"input_dim"}
+    base_dim = base_graph["encoder"]["input_dim"]
+    assert graph["encoder"]["input_dim"] == base_dim.replace("'}", f" + {encoder['embed_dim']}'}}")
+
+
 # ── the Newton twins: the PhysX twin's job on Newton MJWarp ──
 
 
@@ -651,10 +740,14 @@ def _diff(actual: dict[str, object], expected: dict[str, object]) -> set[str]:
 
 
 def _starting_contact(stem: str) -> dict[str, object]:
-    """Resolve teacher contact from the KA FMB/RS reposing 5 ms bundle or preset."""
+    """Resolve contact from the KA cspace lift/FMB or RS reposing 5 ms bundle or preset."""
     if stem in TEACHER_CONTACT:
         return _starting_contact(TEACHER_CONTACT[stem])
-    if stem in ("kuka_allegro_insertion_posttrain_fmb", *RS_REPOSING_TWINS):
+    if stem in (
+        "kuka_allegro_lift_teacher_cspace",
+        "kuka_allegro_insertion_posttrain_fmb",
+        *RS_REPOSING_TWINS,
+    ):
         time_constant_s = 0.005
         return dict(
             zip(CONTACT_KEYS, (1 / time_constant_s**2, 2 / time_constant_s, 1), strict=True)

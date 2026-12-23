@@ -250,12 +250,12 @@ class NewtonGravity:
             return
         if self._gravity is None:
             import warp as wp
-            from isaaclab_newton.physics import NewtonManager
+            from isaaclab.sim import SimulationContext
             from newton import ModelFlags
 
-            self._manager = NewtonManager
+            self._manager = SimulationContext.instance().backend_manager
             self._model_properties = ModelFlags.MODEL_PROPERTIES
-            self._gravity = wp.to_torch(NewtonManager.get_model().gravity)
+            self._gravity = wp.to_torch(self._manager.backend.model.gravity)
         self._gravity[:, 2].copy_(node.gravity_z)
         self._manager.add_model_change(self._model_properties)
         node._reseeded = False

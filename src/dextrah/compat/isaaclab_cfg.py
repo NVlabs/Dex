@@ -74,17 +74,17 @@ except ImportError:
 # Physics fragments must be real when simulation is installed. Only robot
 # deployment without IsaacLab may replace them with inert config carriers.
 try:
-    from isaaclab_physx.sim.schemas import (
+    from isaaclab_isaacsim.sim.schemas import (
         PhysxArticulationRootPropertiesCfg as ArticulationRootPropertiesCfg,
     )
-    from isaaclab_physx.sim.schemas import PhysxCollisionPropertiesCfg as CollisionPropertiesCfg
-    from isaaclab_physx.sim.schemas import (
+    from isaaclab_isaacsim.sim.schemas import PhysxCollisionPropertiesCfg as CollisionPropertiesCfg
+    from isaaclab_isaacsim.sim.schemas import (
         PhysxJointDrivePropertiesCfg as JointDrivePropertiesCfg,
     )
-    from isaaclab_physx.sim.schemas import (
+    from isaaclab_isaacsim.sim.schemas import (
         PhysxRigidBodyPropertiesCfg as RigidBodyPropertiesCfg,
     )
-    from isaaclab_physx.sim.spawners.materials import (
+    from isaaclab_isaacsim.sim.spawners.materials import (
         PhysxRigidBodyMaterialCfg as RigidBodyMaterialCfg,
     )
 except ImportError:
@@ -100,9 +100,9 @@ except ImportError:
 
 
 try:
-    from isaaclab_physx.physics import PhysxCfg  # noqa: F401
-    from isaaclab_physx.renderers import IsaacRtxRendererCfg  # noqa: F401
-    from isaaclab_physx.renderers.isaac_rtx_renderer_cfg import (  # noqa: F401
+    from isaaclab_isaacsim.physics import PhysxCfg  # noqa: F401
+    from isaaclab_isaacsim.renderers import IsaacRtxRendererCfg  # noqa: F401
+    from isaaclab_isaacsim.renderers.isaac_rtx_renderer_cfg import (  # noqa: F401
         IsaacRtxRendererGlobalSettingsCfg,
     )
 except ImportError:

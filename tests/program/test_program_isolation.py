@@ -6,7 +6,9 @@ named here, module by module (``PROGRAMS``), because a module's name does not sa
 is a program: every task module that registers a builder must be in the table, and every other
 task module is shared code, which imports no program. The package ``__init__`` is the boot
 path: it imports every program so that their builders register, and nothing imports it for
-code. Robot facts reach a program through the env's profile and the cell that profile names."""
+code. The clutter lift is one declared unit of two modules (its foveated task subclasses the
+state teacher). Robot facts reach a program through the env's profile and the cell that profile
+names."""
 
 import ast
 from importlib.util import resolve_name
@@ -28,6 +30,7 @@ PROGRAMS = {
     "insertion": ("insertion",),
     "cspace_reposing": ("cspace_reposing",),
     "droid_lift": ("droid_lift",),
+    "clutter_lift": ("clutter_lift", "foveated_clutter_lift", "fixed_camera_clutter_lift"),
 }
 UNIT_OF = {
     f"{TASK_PACKAGE}.{module}": unit for unit, modules in PROGRAMS.items() for module in modules

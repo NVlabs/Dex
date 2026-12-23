@@ -180,18 +180,8 @@ class TactileStudent:
             raise ValueError(
                 f"{type(self).__name__}: cell {cell.profile_cfg.name!r} records no tactile rig"
             )
-        self.sharpa_tactile = SharpaTactileSourceNodeCfg(
-            finger_bodies=dict(rig.finger_bodies),
-            finger_order=tuple(rig.finger_order),
-            blur=rig.blur,
-            max_distance=rig.max_distance,
-            cpd_max_dist=rig.cpd_max_dist,
-            correction_scale=rig.correction_scale,
-            pts_offsets=rig.pts_offsets,
-            offset_pos=rig.offset_pos,
-            offset_rot_xyzw=rig.offset_rot_xyzw,
-            pattern_resolution=rig.pattern_resolution,
-            pattern_size=rig.pattern_size,
+        self.sharpa_tactile = SharpaTactileSourceNodeCfg.for_rig(
+            rig,
             robot_prim_name=cfg.robot_cfg.prim_path.removeprefix(ENV_PREFIX),
             resolution_step=cfg.tactile.resolution_step,
             # Sense the mesh at the object source's authored prim path.

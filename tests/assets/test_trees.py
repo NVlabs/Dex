@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import torch
+from huggingface_hub.errors import RepositoryNotFoundError
 
 from dextrah.assets import trees
 from dextrah.assets.trees import (
@@ -15,6 +16,7 @@ from dextrah.assets.trees import (
     check_lineage,
     checkpoint_assets,
     parse_asset_tree_flags,
+    pinned_file,
     pins_from_state,
     pins_state,
     run_trees,
@@ -194,6 +196,42 @@ def test_failed_download_keeps_previous_mapping(
     with pytest.raises(OSError, match="download failed"):
         bind_trees({"robot": other}, pinned_by="ckpt.pth")
     assert tree_root("robot") == previous
+
+
+def test_pinned_file_fetches_its_folder_without_a_bound_tree(
+    published: Publish, downloads: dict[str, Path]
+) -> None:
+    pin = published(SCENE_TREE, {"sky.png": b"panorama"}, cached=False)
+    assert pinned_file(f"{pin}/sky.png") == downloads[pin] / "sky.png"
+    assert pinned_file(f"{pin}/sky.png").read_bytes() == b"panorama"
+    with pytest.raises(AssetPinError, match=r"holds no file floor\.png"):
+        pinned_file(f"{pin}/floor.png")
+
+
+def test_pinned_file_refuses_a_root_that_is_not_an_immutable_pin() -> None:
+    with pytest.raises(AssetPinError, match=NOT_REPEATED):
+        pinned_file("/assets/lab/sky.png")
+    with pytest.raises(AssetPinError, match=NOT_REPEATED):
+        pinned_file(f"{SCENE_TREE}/sky.png")
+
+
+def test_pinned_file_names_the_login_when_the_dataset_is_not_readable(
+    published: Publish, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin = published(SCENE_TREE, {"sky.png": b"panorama"}, cached=False)
+
+    class Unauthorized(RepositoryNotFoundError):
+        """The hub's refusal of a private dataset, without the HTTP response it carries."""
+
+        def __init__(self) -> None:
+            OSError.__init__(self, "401 Client Error")
+
+    def private(root: str) -> Path:
+        raise Unauthorized
+
+    monkeypatch.setattr(trees, "tree_dir", private)
+    with pytest.raises(AssetPinError, match="not readable with this Hugging Face login"):
+        pinned_file(f"{pin}/sky.png")
 
 
 def test_old_hf_record_preserves_commit_and_folder() -> None:

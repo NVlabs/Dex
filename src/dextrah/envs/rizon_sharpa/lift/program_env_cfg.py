@@ -41,7 +41,6 @@ from dextrah.envs.rizon_sharpa.lift.obs_layouts import RS_LIFT_TEACHER, rs_lift_
 from dextrah.nodes.camera_rig import (
     CameraStreamCfg,
     DepthCameraMaskCfg,
-    NoCameraMaskCfg,
     RobotLinkCameraParentCfg,
 )
 from dextrah.program.specs import LIFT_MESH_DISTANCE_MAX_M
@@ -65,6 +64,7 @@ RS_WRIST_CAMERA = CameraStreamCfg(
     mask=DepthCameraMaskCfg(threshold_m=1.9),
     rand_rot_range_deg=1.0,
     rand_pos_range_m=0.005,
+    mount_jitter="parent_euler",
     delay_steps=(0, 0),
     delay_fraction=(0.0, 0.0),
     pair_skew_fraction=(0.0, 0.0),
@@ -298,25 +298,3 @@ class DextrahRizonSharpaLiftDistillLeftWristProgramEnvCfg(
 
     # The fixed left eye retains its calibration and jitter; the wrist stream is independent.
     cameras = {"left": RS_LEFT_CAMERA, "wrist": RS_WRIST_CAMERA}
-
-
-@configclass
-class DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg(
-    DextrahRizonSharpaLiftDistillProgramEnvCfg
-):
-    """Unrectified fixed Basler fisheye and rectified wrist RGB, atomically delivered.
-
-    Both images render at their 16:10 sensor aspect. Fisheye depth masks are unsupported, so
-    the matching agent disables background replacement for both images. Both RealSense eyes
-    stay mounted beside the Basler, so their mounts remain Fabric obstacles.
-    """
-
-    cameras = {
-        "left": RS_LEFT_CAMERA.replace(
-            camera="basler_center", img_height=100, mask=NoCameraMaskCfg()
-        ),
-        "wrist": RS_WRIST_CAMERA.replace(pair_with="left", mask=NoCameraMaskCfg()),
-    }
-    # Cell camera keys, not stream names: these are the RealSense eyes, while the stream
-    # named "left" renders basler_center.
-    fabric_camera_mounts = ("left", "center")

@@ -425,6 +425,85 @@ class TestSimCameraSharedMemory(unittest.TestCase):
         np.testing.assert_array_equal(readback, t[0].numpy())
 
 
+class TestStreamSharedMemory(unittest.TestCase):
+    """A stream region: one array with its stamp, one writer, attached by the other side."""
+
+    def _pair(self, shape=(1, 2), dtype=np.float32):
+        from dextrah.deployment.sim_shm import StreamSharedMemory
+
+        name = _unique_shm_name()
+        owner = StreamSharedMemory(name, shape, np.dtype(dtype), create=True)
+        self.addCleanup(owner.close)
+        other = StreamSharedMemory(name, shape, np.dtype(dtype), create=False)
+        self.addCleanup(other.close)
+        return owner, other
+
+    def test_reads_nothing_before_the_first_write(self):
+        owner, other = self._pair()
+        self.assertIsNone(owner.read())
+        self.assertIsNone(other.read())
+
+    def test_either_side_reads_the_newest_write_with_its_stamp_and_count(self):
+        owner, other = self._pair(shape=(1,), dtype=np.int64)
+        owner.write(np.array([5], dtype=np.int64), 111)
+        owner.write(np.array([9], dtype=np.int64), 222)
+        number, stamp_ns, value = other.read()
+        self.assertEqual((number, stamp_ns), (2, 222))
+        np.testing.assert_array_equal(value, [9])
+        self.assertEqual(value.dtype, np.int64)
+
+        # the attaching side writes too: the robot's command beside its joint targets
+        other.write(np.array([4], dtype=np.int64), 333)
+        number, stamp_ns, value = owner.read()
+        self.assertEqual((number, stamp_ns, value.tolist()), (3, 333, [4]))
+
+    def test_a_read_value_is_a_copy(self):
+        owner, other = self._pair()
+        owner.write(np.array([[1.0, 2.0]], dtype=np.float32), 1)
+        _, _, value = other.read()
+        owner.write(np.array([[3.0, 4.0]], dtype=np.float32), 2)
+        np.testing.assert_array_equal(value, [[1.0, 2.0]])
+
+    def test_write_refuses_another_shape_or_dtype(self):
+        owner, _ = self._pair()
+        for value in (np.zeros((2,), np.float32), np.zeros((1, 2), np.float64)):
+            with self.assertRaisesRegex(ValueError, "holds a float32 value of shape"):
+                owner.write(value, 1)
+
+    def test_attach_refuses_a_region_of_another_size(self):
+        from dextrah.deployment.sim_shm import StreamSharedMemory
+
+        owner, _ = self._pair()
+        with self.assertRaisesRegex(ValueError, "bytes"):
+            StreamSharedMemory(owner.name, (1, 3), np.dtype(np.float32), create=False)
+
+    def test_attach_refuses_a_missing_region(self):
+        from dextrah.deployment.sim_shm import StreamSharedMemory
+
+        with self.assertRaises(FileNotFoundError):
+            StreamSharedMemory(_unique_shm_name(), (1,), np.dtype(np.int64), create=False)
+
+    def test_only_the_creating_side_unlinks(self):
+        from dextrah.deployment.sim_shm import StreamSharedMemory
+
+        name = _unique_shm_name()
+        owner = StreamSharedMemory(name, (1,), np.dtype(np.int64), create=True)
+        other = StreamSharedMemory(name, (1,), np.dtype(np.int64), create=False)
+        other.close()
+        self.assertTrue(os.path.exists(f"/dev/shm/shm_{name}"))
+        owner.close()
+        self.assertFalse(os.path.exists(f"/dev/shm/shm_{name}"))
+
+    def test_read_refuses_a_writer_stopped_inside_a_write(self):
+        from dextrah.deployment import sim_shm
+
+        owner, other = self._pair()
+        struct.pack_into("<Q", owner._buf, 0, 1)  # an odd seq: a write in progress
+        with patch.object(sim_shm, "_CAM_READ_RETRY_BUDGET_S", 0.01):
+            with self.assertRaisesRegex(RuntimeError, "held the seqlock"):
+                other.read()
+
+
 class TestShmClientReadState(unittest.TestCase):
     """read_state: encoder state + write sequence in ONE locked read.
 

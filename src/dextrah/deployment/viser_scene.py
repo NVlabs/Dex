@@ -276,6 +276,7 @@ class RobotViserScene:
         tactile_shape: tuple[int, int, int] | None,
         tactile_finger_names: tuple[str, ...] | None,
         object_truth: bool,
+        server: viser.ViserServer | None = None,
     ) -> None:
         _validate_viser_profile_name(profile.cfg.name)
         if num_envs <= 0:
@@ -314,8 +315,10 @@ class RobotViserScene:
             select_fabric_world_environment(world, num_envs, index) for index in range(num_envs)
         )
         self._rendered_environment = 0
-        self.server = viser.ViserServer(host=host, port=port)
-        print(f"[viser] Open http://<this-machine>:{port}")
+        if server is None:
+            server = viser.ViserServer(host=host, port=port)
+            print(f"[viser] Open http://<this-machine>:{port}")
+        self.server = server
         self.server.scene.add_frame("/world", axes_length=0.12, axes_radius=0.005)
         self.server.scene.add_grid("/floor", width=2.0, height=2.0, cell_size=0.1)
         self._table = _add_reference_table(self.server, self._worlds[0], profile.cfg.robot_base_pos)

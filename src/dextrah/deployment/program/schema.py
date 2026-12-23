@@ -20,11 +20,15 @@ import torch
 
 from dextrah.deployment.sim_shm import TACTILE_MAP_DIM
 from dextrah.program.contract import PORT, camera_stream
+from dextrah.program.deploy import CommandedRecord, choices_digest
 from dextrah.sensors.camera import CameraRecord, lens_from_record, require_lens_intrinsics
 from dextrah.sensors.tactile import TACTILE_RECORD_VERSION, TactileRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from os import PathLike
+
+    from dextrah.program.deploy import ComplementProcess, Process
 
 REEXPORT = (
     "re-export the plan from the recorded run (a retrain, or the training "
@@ -116,6 +120,7 @@ def validate_plan(plan: dict[str, Any], *, source: str) -> dict[str, Any]:
                     problems.append(f"process {name!r} 'privileged' must be a bool")
                 if not malformed:
                     problems += _port_problems(name, proc)
+                    problems += _commanded_problems(name, proc)
     if "camera_pairs" in plan and not isinstance(plan["camera_pairs"], list):
         problems.append("'camera_pairs' is not a list")
     if "camera_records" in plan:
@@ -164,6 +169,67 @@ def _raise_problems(source: str, problems: list[str]) -> None:
         raise PlanSchemaError(
             f"deployment plan {source} is incomplete — {REEXPORT}:\n  " + "\n  ".join(problems)
         )
+
+
+def _commanded_problems(name: str, proc: dict[str, Any]) -> list[str]:
+    if "commanded" not in proc:
+        return []
+    commanded = proc["commanded"]
+    prefix = f"process {name!r} commanded"
+    if not isinstance(commanded, dict) or not commanded:
+        return [f"{prefix} must be a non-empty mapping"]
+    problems = []
+    statements: dict[str, int] = {}
+    for port, record in commanded.items():
+        label = f"{prefix} port {port!r}"
+        if not isinstance(record, dict) or set(record) != {"choices", "digest", "stated_as"}:
+            problems.append(f"{label} needs choices, digest and stated_as")
+            continue
+        choices, digest, stated_as = record["choices"], record["digest"], record["stated_as"]
+        if not _distinct_names(choices) or any(not c.strip() for c in choices):
+            problems.append(f"{label} choices must be distinct non-empty strings")
+        elif type(digest) is not int or digest != choices_digest(choices):
+            problems.append(f"{label} digest disagrees with choices")
+        if not isinstance(stated_as, str) or not stated_as.strip():
+            problems.append(f"{label} stated_as must be a non-empty string")
+        elif stated_as in statements and statements[stated_as] != digest:
+            problems.append(f"{label} conflicts with another statement of {stated_as!r}")
+        else:
+            statements[stated_as] = digest
+        if port not in proc["inputs"]:
+            problems.append(f"{label} is not an input")
+        elif (
+            proc["input_shapes"].get(port) != []
+            or proc["input_dtypes"].get(port) != "torch.int64"
+            or port in proc["unbatched_ports"]
+            or port in proc["frozen"]
+        ):
+            problems.append(f"{label} must be a batched scalar torch.int64 stream")
+    return problems
+
+
+def commanded_inputs(plan: dict[str, Any]) -> dict[str, CommandedRecord]:
+    """Robot commanded ports of a validated plan, with shared declarations checked."""
+    commanded: dict[str, CommandedRecord] = {}
+    for proc in plan["processes"].values():
+        if proc["privileged"] or "commanded" not in proc:
+            continue
+        for port, record in proc["commanded"].items():
+            if port in commanded and commanded[port] != record:
+                raise PlanSchemaError(f"commanded port {port!r} has conflicting declarations")
+            commanded[port] = record
+    return commanded
+
+
+def commanded_statements(plan: dict[str, Any]) -> dict[str, int]:
+    """The plan's categorical identities, keyed as the policy expects them."""
+    statements: dict[str, int] = {}
+    for record in commanded_inputs(plan).values():
+        key, value = record["stated_as"], record["digest"]
+        if key in statements and statements[key] != value:
+            raise PlanSchemaError(f"commanded statement {key!r} has conflicting digests")
+        statements[key] = value
+    return statements
 
 
 def _camera_problems(plan: dict[str, Any], processes: dict[str, Any]) -> list[str]:
@@ -317,6 +383,20 @@ def verify_plan_digest(plan: dict[str, Any], running_digest: str) -> None:
             f"declaration's {running_digest!r}: the run was trained against "
             f"another plan declaration than the code about to serve it — "
             f"{REEXPORT}"
+        )
+
+
+def verify_commanded_inputs(
+    plan: dict[str, Any], declarations: Sequence[Process | ComplementProcess]
+) -> None:
+    """Refuse missing or altered choices, including a copied declaration digest."""
+    expected = {proc.name: proc.commanded for proc in declarations if proc.commanded}
+    recorded = {
+        name: proc["commanded"] for name, proc in plan["processes"].items() if "commanded" in proc
+    }
+    if recorded != expected:
+        raise PlanSchemaError(
+            f"deployment plan commanded inputs differ from the running declaration — {REEXPORT}"
         )
 
 

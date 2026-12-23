@@ -3,6 +3,9 @@ path configs/train/insertion/kuka_allegro_insertion_teacher.yaml
 path configs/train/lift/kuka_allegro_lift_distill_depth.yaml
 path configs/train/cspace_reposing/kuka_allegro_reposing_pretrain.yaml
 path configs/train/lift/rizon_sharpa_lift_distill_left_wrist.yaml
+path configs/train/lift/rizon_sharpa_lift_distill_fisheye_wrist.yaml
+path src/dextrah/envs/rizon_sharpa/lift/agents/dex_rl_dagger_fisheye_wrist_cfg.yaml
+path tests/program/cases/rizon_sharpa_lift_distill_fisheye_wrist.py
 path configs/train/cspace_reposing/rizon_sharpa_reposing_pretrain_pbt_contact_penalties.yaml
 path src/dextrah/tasks/object_tasks.py
 path src/dextrah/tasks/peg_fixture.py
@@ -102,3 +105,13 @@ symbol dextrah.nodes.scene.mesh_object:_union_body_dir
 symbol dextrah.nodes.scene.mesh_object:_anchor_to_source
 symbol dextrah.nodes.scene.mesh_object:_rebase_local_paths
 symbol dextrah.nodes.scene.mesh_object:_derive_union_body
+path src/dextrah/envs/lab_backdrop.py
+path src/dextrah/lab_lighting
+path src/dextrah/nodes/scene/lab_lighting.py
+path tests/test_lab_lighting.py
+symbol dextrah.newton.renderer_cfg:DextrahNewtonLabRendererCfg
+symbol dextrah.newton.environment_maps:load_panoramas
+symbol dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg:DextrahRizonSharpaClutterLiftProgramEnvCfg.lab_backdrop
+symbol dextrah.envs.rizon_sharpa.clutter_lift.program_env_cfg:DextrahRizonSharpaClutterLiftProgramEnvCfg.lab_lighting
+symbol dextrah.envs.rizon_sharpa.lift.program_env_cfg:DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg
+symbol dextrah.envs.rizon_sharpa.lift.gym_setup:DextrahRizonSharpaLiftDistillFisheyeWristProgramEnvCfg

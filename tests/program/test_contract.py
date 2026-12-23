@@ -280,6 +280,9 @@ def test_ports_match_the_declared_plan(distill_program):
             *(contract.policy_inputs(rig) | contract.policy_outputs(0, rig) for rig in rigs)
         )
         | {PORT.TACTILE_DEFORM_RAW, PORT.TACTILE_DEFORM, PORT.TACTILE_ANCHOR_XYZ}
+        # the foveated policy's (its plan pins them, tests/program/test_task_clutter_lift.py)
+        | {PORT.INSTRUCTION_INDEX, PORT.VISION_TOKENS}
+        | {PORT.INSTRUCTION_CODE, PORT.GAZE_STATE, PORT.GAZE_ANGLES_DEG}
         | contract.FABRIC_INPUTS
         | contract.FABRIC_OUTPUTS
         | contract.SIM_EXTRA_OUTPUTS

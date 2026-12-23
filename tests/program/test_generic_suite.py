@@ -55,7 +55,6 @@ from dextrah.program.specs.insertion import PEG93_CONVEX_PARTS
 from dextrah.robots import robot_cell
 from dextrah.robots.base import RobotProfile, create_action_layout
 from dextrah.robots.cell import active_hand
-from dextrah.sensors.camera import OpenCvFisheyeLens
 from dextrah.tasks.action_fabric import ActionFabric
 from dextrah.tasks.curriculum import Curriculum
 from dextrah.tasks.deploy_plan import standard_robot_plan
@@ -135,8 +134,13 @@ def _pin_cut_values(
     return values
 
 
+def _action_dim(env: SimpleNamespace) -> int:
+    """The policy action's width, as ``DexProgramEnv`` states its action space."""
+    return create_action_layout(env.profile).total_dim + env.cfg.non_robot_action_dim()
+
+
 def _dry_cycle(env: SimpleNamespace, program: Program) -> None:
-    actions = torch.zeros(env.num_envs, create_action_layout(env.profile).total_dim)
+    actions = torch.zeros(env.num_envs, _action_dim(env))
     program.setup(
         warmup_args={"pre_physics_step": (actions,)},
         warmup_repeats={"apply_action": env.cfg.decimation},
@@ -297,29 +301,19 @@ def test_scene_node_cfgs_carry_the_env_cfg_values(
 def test_scene_node_cfgs_carry_the_env_cfg_values_on_every_renderer(
     task_case: TaskCase, renderer: str
 ) -> None:
-    """On the other two renderers; a per-env object spawn and a sub-prim mesh refuse
-    newton_warp when the program is built."""
+    """On the other two renderers; a sub-prim mesh refuses newton_warp when the program
+    is built."""
     from tests.program.conftest import fake_env_for
 
     env = fake_env_for(task_case.cfg_factory())
     presets = DextrahRendererCfg()
-    presets = {"ovrtx": presets.ovrtx, "newton_warp": presets.newton_renderer}
+    presets = {"ovrtx": presets.ovrtx, "newton_warp": presets.newton_warp}
     env.cfg.renderer_cfg = presets[renderer]
-    if renderer == "ovrtx" and any(
-        isinstance(task_case.cell.cameras[stream.camera].lens, OpenCvFisheyeLens)
-        for stream in env.cfg.cameras.values()
-    ):
-        with pytest.raises(ValueError, match="renders on isaac_rtx or newton_warp, not 'ovrtx'"):
-            env.cfg.build_program(env)
-        return
     try:
         program = env.cfg.build_program(env)
     except ValueError as error:
         assert renderer == "newton_warp", error
-        if _env_value(env.cfg, "objects.spawn_per_env"):
-            assert "spawn_objects_per_env=True is incompatible with the newton_warp" in str(error)
-        else:
-            assert "usd_subprim_path='/World/Male' has no newton_warp" in str(error)
+        assert "usd_subprim_path='/World/Male' has no newton_warp" in str(error)
         return
     _check_env_fields(env, program)
 
@@ -545,7 +539,7 @@ def test_two_driven_cycles_complete(
     """Two cycles after the dry one, each counted against the suite's oracle: the fabric
     advances once per target wave, the clock and the wrench once per substep."""
     env, program = ready_case
-    action_dim = create_action_layout(env.profile).total_dim
+    action_dim = _action_dim(env)
     for value in (0.2, -0.4):
         actions = torch.full((env.num_envs, action_dim), value)
         program.pre_physics_step(actions)
@@ -692,6 +686,7 @@ def test_every_block_builds_for_every_cell(profile_name: str, action_mode: str) 
             reset_robots_on_first_only=False,
             joint_rand_lower=None,
             joint_rand_upper=None,
+            ground_visible=True,
             use_mesh_objects=False,
             object_scale_min=0.5,
             object_scale_max=1.1,

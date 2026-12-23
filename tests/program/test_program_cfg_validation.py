@@ -29,16 +29,21 @@ from dex_tensors.engine import NodeCfg
 import dextrah.nodes
 import dextrah.program
 import dextrah.tasks
-from dextrah.compat.isaaclab_cfg import ArticulationCfg, resolve_presets
+from dextrah.compat.isaaclab_cfg import ArticulationCfg, RendererCfg, resolve_presets
 from dextrah.envs import list_tasks
 from dextrah.envs.program_env_cfg import ProgramEnvCfg, validate_program_cfg
+from dextrah.nodes import clutter as clutter
+from dextrah.nodes import clutter_tactile as clutter_tactile
 from dextrah.nodes import delay as delay
 from dextrah.nodes import fabric as fabric
 from dextrah.nodes import fixture as fixture
+from dextrah.nodes import frozen_vision_encoder as frozen_vision_encoder
+from dextrah.nodes import gaze as gaze
 from dextrah.nodes import goal as goal
 from dextrah.nodes import gripper as gripper
 from dextrah.nodes import keypoint as keypoint
 from dextrah.nodes import kinematics as kinematics
+from dextrah.nodes import language as language
 from dextrah.nodes import mesh_distance as mesh
 from dextrah.nodes import reposing as reposing
 from dextrah.nodes import tactile as tactile
@@ -51,16 +56,20 @@ from dextrah.nodes.contact import (
     FingertipPosContactFlatNodeCfg,
     HandAuxNodeCfg,
 )
+from dextrah.nodes.retina_sampler import RetinaSamplerNodeCfg
 from dextrah.nodes.scene.adr_stepper import ADRStepperNodeCfg
 from dextrah.nodes.scene.articulation import ArticulationSourceNodeCfg
 from dextrah.nodes.scene.camera import CameraSourceNodeCfg
+from dextrah.nodes.scene.clutter_objects import ClutterObjectSourceNodeCfg
 from dextrah.nodes.scene.contact_sensor import (
     ContactSensorSourceNodeCfg as SceneContactSensorSourceNodeCfg,
 )
+from dextrah.nodes.scene.foveated_camera import FoveatedCameraSourceNodeCfg
 from dextrah.nodes.scene.mesh_object import MeshObjectSourceNodeCfg, MeshSpawnFrame
 from dextrah.nodes.scene.primitive_object import PrimitiveObjectSourceNodeCfg
 from dextrah.nodes.scene.table import TableSourceNodeCfg
 from dextrah.nodes.scene.visual_randomization import VisualRandomizationNodeCfg
+from dextrah.nodes.scene.world import GroundPlaneNodeCfg, LightingNodeCfg
 from dextrah.program.mesh_colliders import AuthoredMeshHull, CommittedConvexParts
 from dextrah.program.obs_layout import OBSERVATION_ANNEALING
 from dextrah.robots.cell import FkPointOffsetCfg
@@ -85,6 +94,7 @@ ConfigValue = (
     | MeshSpawnFrame
     | SimpleNamespace
     | ArticulationCfg
+    | RendererCfg
     | tuple["ConfigValue", ...]
     | list["ConfigValue"]
     | dict[str, "ConfigValue"]
@@ -145,6 +155,13 @@ PEG_PHYSICS = dict(
     max_angular_velocity=100.0,
 )
 UNIT_QUAT = (0.0, 0.0, 0.0, 1.0)
+FISHEYE = dict(
+    model="fisheye",
+    image_size=(1200, 1920),
+    intrinsics=(712.0, 712.0, 960.0, 600.0),
+    distortion=(0.0, 0.0, 0.0, 0.0),
+    max_angle_deg=95.0,
+)
 ROBOT_ASSET = ArticulationCfg(prim_path="/World/envs/env_.*/Robot")
 
 
@@ -220,7 +237,41 @@ VALID: dict[type, dict[str, ConfigValue]] = {
         flip="none",
         rand_rot_range_deg=0.0,
         rand_pos_range_m=0.0,
+        mount_jitter="parent_euler",
         renderer_cfg=None,
+    ),
+    FoveatedCameraSourceNodeCfg: dict(
+        name="center",
+        pos=(0.0, 0.0, 0.5),
+        quat_xyzw=UNIT_QUAT,
+        camera_model=FISHEYE,
+        cmf_a_deg=3.0,
+        foveated_res=128,
+        pool_enabled=False,
+        pool_res_mult=2,
+        clipping_range=(0.01, 60.0),
+        rand_pos_range_m=0.0,
+        rand_rot_range_deg=0.0,
+        renderer_cfg=RendererCfg(),
+    ),
+    RetinaSamplerNodeCfg: dict(
+        camera_model=FISHEYE,
+        cmf_a_deg=3.0,
+        foveated_res=128,
+        pool_enabled=False,
+        pool_res_mult=2,
+    ),
+    ClutterObjectSourceNodeCfg: dict(
+        entity_name="object",
+        num_objects=5,
+        seed=0,
+        color=(0.05, 0.15, 0.80),
+        reach_x=(0.2, 0.8),
+        reach_y=(-0.4, 0.4),
+        table_edge_margin=0.05,
+        table_half_extents=(0.5, 0.6, 0.02),
+        min_separation=0.25,
+        density=500.0,
     ),
     TableSourceNodeCfg: dict(
         world_yaml_name="kuka_allegro_boxes",
@@ -229,8 +280,13 @@ VALID: dict[type, dict[str, ConfigValue]] = {
         max_z_rotation=0.0,
     ),
     VisualRandomizationNodeCfg: dict(
-        table_shader_subpath="table/Looks/OmniPBR/Shader", num_adr_increments=50
+        table_shader_subpath="table/Looks/OmniPBR/Shader",
+        num_adr_increments=50,
+        dome_light_per_env=False,
+        dome_light_texture_width_px=256,
     ),
+    GroundPlaneNodeCfg: dict(visible=True),
+    LightingNodeCfg: dict(dome_per_env=False),
     SceneContactSensorSourceNodeCfg: dict(finger_bodies={"index": "index_link_3"}),
     ADRStepperNodeCfg: dict(ADR_BOUNDARY),
     fabric.FabricNodeCfg: dict(
@@ -342,9 +398,47 @@ VALID: dict[type, dict[str, ConfigValue]] = {
     ),
     tactile.TactileAnchorNodeCfg: dict(finger_order=("index",)),
     tactile.TactilePreprocNodeCfg: dict(blur=True, resolution_step=4),
+    gaze.GazeActionSplitNodeCfg: dict(robot_action_dim=29),
+    gaze.SoftwareGazeNodeCfg: dict(
+        step_size=0.1, gaze_limit=1.0, step_dt=1 / 60.0, field_radius_deg=48.0
+    ),
+    gaze.GazeTeacherNodeCfg: dict(
+        camera_model=FISHEYE, field_radius_deg=48.0, step_size=0.1, gaze_limit=1.0
+    ),
+    frozen_vision_encoder.FoveatedEncoderNodeCfg: dict(
+        weights="hf://org/repo@0123456789abcdef0123456789abcdef01234567",
+        retina_fov_deg=96.0,
+        cmf_a_deg=3.0,
+        foveated_res=128,
+        patch_size=16,
+        embed_dim=384,
+        compile=False,
+    ),
+    frozen_vision_encoder.ImageEncoderNodeCfg: dict(
+        weights="hf://org/repo@0123456789abcdef0123456789abcdef01234567",
+        img_height=300,
+        img_width=480,
+        patch_size=16,
+        embed_dim=384,
+        compile=False,
+    ),
+    clutter.TableRelativeGoalNodeCfg: dict(
+        x_center=0.5,
+        y_center=0.0,
+        table_x_center=0.5,
+        table_y_center=0.0,
+        height_above_table=0.25,
+        robot_height=0.0,
+    ),
+    clutter.ClutterStateNodeCfg: dict(robot_height=0.0),
+    clutter.TargetMeshDistanceNodeCfg: dict(max_depth=0.5, robot_height=0.0),
+    language.LanguageInstructionNodeCfg: {},
     task_randomization.NoiseNodeCfg: dict(mode="additive"),
     task_success.ObjectStateNodeCfg: dict(robot_height=0.0),
     task_episode.TimeInSuccessNodeCfg: dict(dt=0.01),
+    task_episode.SuccessStreakNodeCfg: dict(
+        threshold=0.4, steps=5, num_adr_increments=50, advancement=True
+    ),
     task_success.OutOfBoundsNodeCfg: dict(z_min=0.0, x_min=-1.0, x_max=1.0, y_min=-1.0, y_max=1.0),
     task_success.TerminationAggregatorNodeCfg: dict(truncate_on_success=False),
     task_rewards.QuadPenaltyNodeCfg: dict(hand_slice=(0, 2), target_q=(0.0, 0.0)),
@@ -385,6 +479,7 @@ VALID: dict[type, dict[str, ConfigValue]] = {
     param_adr.ADRFractionNodeCfg: dict(num_adr_increments=50),
     param_params.WrenchNodeCfg: dict(dist_threshold=0.1, trigger_every=10),
 }
+VALID[clutter_tactile.ClutterTactileSourceNodeCfg] = VALID[tactile.SharpaTactileSourceNodeCfg]
 
 # (id, cfg class, field changes, exception type, message pattern)
 ROWS: list[tuple[str, type, dict[str, ConfigValue], type[Exception], str]] = [
@@ -696,13 +791,6 @@ ROWS: list[tuple[str, type, dict[str, ConfigValue], type[Exception], str]] = [
         ValueError,
         "objects.dir='objects' are both set",
     ),
-    (
-        "MeshObjectSourceNodeCfg.per_env_refuses_newton_warp",
-        MeshObjectSourceNodeCfg,
-        {"spawn_objects_per_env": True, "renderer_type": "newton_warp"},
-        ValueError,
-        "spawn_objects_per_env=True is incompatible with the newton_warp renderer",
-    ),
     *[
         (
             f"MeshObjectSourceNodeCfg.lift_centre_required[{knob}]",
@@ -830,6 +918,13 @@ ROWS: list[tuple[str, type, dict[str, ConfigValue], type[Exception], str]] = [
         {"flip": "horizontal"},
         ValueError,
         "flip 'horizontal' not recognized",
+    ),
+    (
+        "CameraSourceNodeCfg.mount_jitter_recognized",
+        CameraSourceNodeCfg,
+        {"mount_jitter": "euler"},
+        ValueError,
+        "mount_jitter 'euler' not recognized",
     ),
     (
         "CameraSourceNodeCfg.depth_flip_not_vertical",
@@ -1081,8 +1176,55 @@ REQUIRED: dict[type, tuple[str, ...]] = {
         "target_mesh_prim_expr",
         "contact_threshold_uint8",
     ),
+    clutter_tactile.ClutterTactileSourceNodeCfg: (
+        "finger_bodies",
+        "finger_order",
+        "blur",
+        "max_distance",
+        "cpd_max_dist",
+        "correction_scale",
+        "pts_offsets",
+        "offset_pos",
+        "offset_rot_xyzw",
+        "pattern_resolution",
+        "pattern_size",
+        "robot_prim_name",
+        "resolution_step",
+        "target_mesh_prim_expr",
+        "contact_threshold_uint8",
+    ),
     tactile.TactileAnchorNodeCfg: ("finger_order",),
     tactile.TactilePreprocNodeCfg: ("blur", "resolution_step"),
+    gaze.GazeActionSplitNodeCfg: ("robot_action_dim",),
+    gaze.SoftwareGazeNodeCfg: ("step_size", "gaze_limit", "step_dt", "field_radius_deg"),
+    gaze.GazeTeacherNodeCfg: ("camera_model", "field_radius_deg", "step_size", "gaze_limit"),
+    frozen_vision_encoder.FoveatedEncoderNodeCfg: (
+        "weights",
+        "retina_fov_deg",
+        "cmf_a_deg",
+        "foveated_res",
+        "patch_size",
+        "embed_dim",
+        "compile",
+    ),
+    frozen_vision_encoder.ImageEncoderNodeCfg: (
+        "weights",
+        "img_height",
+        "img_width",
+        "patch_size",
+        "embed_dim",
+        "compile",
+    ),
+    clutter.TableRelativeGoalNodeCfg: (
+        "x_center",
+        "y_center",
+        "table_x_center",
+        "table_y_center",
+        "height_above_table",
+        "robot_height",
+    ),
+    clutter.ClutterStateNodeCfg: ("robot_height",),
+    clutter.TargetMeshDistanceNodeCfg: ("max_depth", "robot_height"),
     ADRStepperNodeCfg: tuple(ADR_BOUNDARY),
     ArticulationSourceNodeCfg: ("reset_robots_on_first_only", "robot_cfg"),
     CameraSourceNodeCfg: (
@@ -1103,13 +1245,55 @@ REQUIRED: dict[type, tuple[str, ...]] = {
         "flip",
         "rand_rot_range_deg",
         "rand_pos_range_m",
+        "mount_jitter",
         "renderer_cfg",
+    ),
+    FoveatedCameraSourceNodeCfg: (
+        "name",
+        "pos",
+        "quat_xyzw",
+        "camera_model",
+        "cmf_a_deg",
+        "foveated_res",
+        "pool_enabled",
+        "pool_res_mult",
+        "clipping_range",
+        "rand_pos_range_m",
+        "rand_rot_range_deg",
+        "renderer_cfg",
+    ),
+    RetinaSamplerNodeCfg: (
+        "camera_model",
+        "cmf_a_deg",
+        "foveated_res",
+        "pool_enabled",
+        "pool_res_mult",
+    ),
+    ClutterObjectSourceNodeCfg: (
+        "entity_name",
+        "num_objects",
+        "seed",
+        "color",
+        "reach_x",
+        "reach_y",
+        "table_edge_margin",
+        "table_half_extents",
+        "min_separation",
+        "density",
     ),
     SceneContactSensorSourceNodeCfg: ("finger_bodies",),
     MeshObjectSourceNodeCfg: ("spawn_objects_per_env", "newton_collider", "usd_subprim_path"),
     PrimitiveObjectSourceNodeCfg: tuple(LIFT_CENTRE),
     TableSourceNodeCfg: ("world_yaml_name", "table_usd", "max_trans", "max_z_rotation"),
-    VisualRandomizationNodeCfg: ("table_shader_subpath", "num_adr_increments"),
+    VisualRandomizationNodeCfg: (
+        "table_shader_subpath",
+        "dome_light_per_env",
+        "dome_light_texture_width_px",
+        "num_adr_increments",
+    ),
+    GroundPlaneNodeCfg: ("visible",),
+    LightingNodeCfg: ("dome_per_env",),
+    task_episode.SuccessStreakNodeCfg: ("threshold", "steps", "num_adr_increments", "advancement"),
     task_randomization.NoiseNodeCfg: ("mode",),
     task_success.ObjectStateNodeCfg: ("robot_height",),
     task_success.OutOfBoundsNodeCfg: ("z_min",),
@@ -1163,6 +1347,9 @@ REQUIRED_NULLABLE: dict[type, tuple[str, ...]] = {
         "mask_depth_threshold",
         "renderer_cfg",
     ),
+    VisualRandomizationNodeCfg: ("dome_light_texture_width_px",),
+    # The seed is None until the env stack assigns it; the node refuses None, not its cfg.
+    ClutterObjectSourceNodeCfg: ("seed",),
 }
 
 
@@ -1547,6 +1734,18 @@ VALUE_CASES = [
         ValueError,
         "finger 'right' has body ''",
     ),
+    (
+        VisualRandomizationNodeCfg,
+        {"dome_light_texture_width_px": 0},
+        ValueError,
+        "dome_light_texture_width_px must be positive, got 0",
+    ),
+    (
+        VisualRandomizationNodeCfg,
+        {"dome_light_texture_width_px": 1024, "randomize_dome_light": False},
+        ValueError,
+        "dome_light_texture_width_px=1024 but randomize_dome_light=False",
+    ),
 ]
 
 ROWS.extend(
@@ -1583,7 +1782,7 @@ def test_inactive_options_remain_valid(cls: type[NodeCfg], fields: dict[str, Con
 
 
 def test_program_cfg_classes_are_found() -> None:
-    assert len(_program_cfg_classes()) == 93
+    assert len(_program_cfg_classes()) == 109
 
 
 @pytest.mark.parametrize("cls", _program_cfg_classes(), ids=_cfg_id)

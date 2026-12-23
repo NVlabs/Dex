@@ -220,6 +220,7 @@ def test_depth_eye_is_the_left_stereo_eye_rendering_depth_alone() -> None:
         flip="none",
         rand_rot_range_deg=3.0,
         rand_pos_range_m=0.03,
+        mount_jitter="parent_euler",
         renderer_cfg=env.cfg.renderer_cfg,
     )
 

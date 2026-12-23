@@ -511,17 +511,13 @@ def test_object_point_cloud_samples_on_the_run_device(monkeypatch: pytest.Monkey
 
 @pytest.fixture
 def cpu_pointcloud_sampler(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, "Usd.Stage"]:
-    """Real USD geometry and sampler, with only the Kit stage access replaced."""
+    """Real USD geometry and sampler, with only stage access replaced."""
     import isaaclab.sim as sim_utils
-    import omni
     from pxr import Usd
 
     stage = Usd.Stage.CreateInMemory()
-    usd_api = ModuleType("omni.usd")
-    usd_api.get_context = lambda: SimpleNamespace(get_stage=lambda: stage)
-    monkeypatch.setitem(sys.modules, "omni.usd", usd_api)
-    monkeypatch.setattr(omni, "usd", usd_api, raising=False)
-    # Load an isolated sampler so the fake Kit context cannot leak to other tests.
+    monkeypatch.setattr(sim_utils, "get_current_stage", lambda: stage)
+    # Isolate the sampler's caches from other tests.
     path = Path(dextrah.geometry.__file__).with_name("point_cloud.py")
     spec = importlib.util.spec_from_file_location("dextrah.geometry.point_cloud", path)
     sampler = importlib.util.module_from_spec(spec)

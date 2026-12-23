@@ -194,6 +194,7 @@ def rs_stereo_eye_node_cfg(
         flip="none",
         rand_rot_range_deg=rand_rot_range_deg,
         rand_pos_range_m=rand_pos_range_m,
+        mount_jitter="parent_euler",
         renderer_cfg=renderer_cfg,
     )
 
@@ -376,6 +377,7 @@ def _fake_distill_env():
             mask=DepthCameraMaskCfg(threshold_m=1.9),
             rand_rot_range_deg=3.0,
             rand_pos_range_m=0.03,
+            mount_jitter="parent_euler",
             delay_steps=(0, 0),
             delay_fraction=(0.0, 0.0),
             pair_skew_fraction=(0.0, 0.0),
@@ -393,6 +395,7 @@ def _fake_distill_env():
             mask=DepthCameraMaskCfg(threshold_m=1.9),
             rand_rot_range_deg=2.0,
             rand_pos_range_m=0.003,
+            mount_jitter="parent_euler",
             delay_steps=(0, 0),
             delay_fraction=(0.0, 0.0),
             pair_skew_fraction=(0.0, 0.0),
@@ -417,7 +420,7 @@ def fake_insertion_env(cell: str) -> SimpleNamespace:
     env.cfg.table = TableCfg(max_trans=trans, max_z_rotation=z_rotation)
     env.cfg.adr_custom_cfg_dict = copy.deepcopy(_ADR)
     env.cfg.objects = env.cfg.objects.replace(spawn_per_env=True)
-    # Per-env spawning is refused on newton_warp, so the cell needs a renderer: the default.
+    # The cell needs a renderer: the default.
     env.cfg.renderer_cfg = DextrahRendererCfg().default
     env.scene = SimpleNamespace(
         env_origins=torch.tensor(

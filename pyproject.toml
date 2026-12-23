@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dextrah"
-version = "1.0.0"
+version = "1.1.0"
 description = "Unified dexterous manipulation training and deployment framework"
 readme = "README.md"
 # 3.11 is the real floor: dex_program_env.py uses BaseException.add_note (3.11+);
@@ -37,6 +37,16 @@ viser = [
     "viser>=1.0.22,<2",
     "yourdfpy",
 ]
+# The frozen vision encoders of the foveated task and of the fixed-camera clutter lift, which
+# loads a standard DINOv3 through transformers. The foveated camera itself (isaaclab_fovi,
+# fovi) comes with Isaac Lab's fovi extra.
+foveated = [
+    # From 2.7.2 the deployed retina's pooling averages only the samples the lens sees.
+    "fovi[models]>=2.7.2",
+    # fovi 2.7 builds its DINOv3 positions on transformers' DINOv3ViTRopePositionEmbedding,
+    # which transformers 5.26 replaced with a (cos, sin) rotary embedding.
+    "transformers<5.26",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -49,11 +59,12 @@ license-files = [
     "THIRD_PARTY.md",
     "src/dextrah/tacmap_sensor/LICENSE",
     "src/dextrah/tacmap_sensor/NOTICE",
-    "patches/LICENSE-Warp",
+    "patches/LICENSE-Newton",
     "licenses/assets/**",
 ]
 
 [tool.setuptools.package-data]
+"dextrah.assets" = ["object_nouns.yaml"]
 "dextrah.osmo" = ["entry.sh"]
 "dextrah.tacmap_sensor" = ["LICENSE", "NOTICE"]
 "dextrah.assets.fmb_objects" = ["README.md", "catalog.json"]
@@ -62,6 +73,8 @@ license-files = [
 "dextrah.envs.kuka_allegro.cspace_reposing.agents" = ["*.yaml"]
 "dextrah.envs.kuka_allegro.insertion.fmb.agents" = ["*.yaml"]
 "dextrah.envs.kuka_allegro.lift.agents" = ["*.yaml"]
+# The foveated policy's instruction vocabulary sits beside its agent yaml, which names it.
+"dextrah.envs.rizon_sharpa.clutter_lift.agents" = ["*.yaml", "grasp_instructions.json"]
 "dextrah.envs.rizon_sharpa.cspace_reposing.agents" = ["*.yaml"]
 "dextrah.envs.rizon_sharpa.insertion.agents" = ["*.yaml"]
 "dextrah.envs.rizon_sharpa.insertion.fmb.agents" = ["*.yaml"]
